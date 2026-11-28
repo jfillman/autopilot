@@ -5,6 +5,9 @@ says what each gateway tag adds. The manager cuts the tags.
 
 ## Unreleased
 
+### Fixed (Go gateway: a failed key-set fetch names the URL and the HTTP status; AW-3, bug 13)
+- A JWKS fetch the issuer refuses used to look like a bad token: the log named only the host. Every failed fetch now logs `a JWKS fetch failed` with the URL asked (scheme, host and path; never user info or query) and the HTTP status (`status=0` for a network error). An EKS issuer serves its keys at `<issuer>/keys` and answers 403 on `<issuer>/jwks.json`, which the gateway builds when `TOWER_JWKS_URL` is unset; the gateway now warns at start when `TOWER_ISSUER` is an EKS issuer and `TOWER_JWKS_URL` is unset. `TOWER_JWKS_URL` was already read by both gateways; `gateway/envtable.json` now marks it `deployed` (serve, api; counts 37 and 24, with an example), so Apron's one JWKS helper renders it into the Deployments and Apron's vendored copy of the table holds the Deployments to it. Tests: `gateway/internal/auth/jwks_failure_log_test.go`, `TestTowerJWKSURLIsTakenAsGivenAndAnEKSIssuerWithoutOneIsWarned`.
+
 ### Added (Go gateway: `AUTOPILOT_JWKS_CA_FILE`, a private CA for the key-set fetches; strip I-28)
 - New Go-only setting `AUTOPILOT_JWKS_CA_FILE` (serve, api): a PEM file of CA certificates the OIDC and Tower key-set fetches trust in addition to the system roots. It lets an in-cluster issuer (people-dex) serve its keys over https with a certificate from the cluster's own CA, so `AUTOPILOT_JWKS_ALLOW_HTTP` can go off. An unreadable file or one with no certificate refuses to start. Only the key-set client is affected. Tests: `gateway/internal/auth/jwks_ca_test.go`, `TestAuthConfigJWKSCAFile`.
 

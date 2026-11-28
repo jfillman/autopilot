@@ -1,7 +1,7 @@
 {
  "deployed_recorded": {
-  "serve": 36,
-  "api": 23
+  "serve": 37,
+  "api": 24
  },
  "_": "Every environment variable the Python gateway and autopilot-api read, against the Go gateway's (docs/admin/go-gateway-env.md is generated from this file by tools/gen_gateway_env_table.py). class: same | new (Go only) | not_carried (Python reads, Go does not: say why) | refused (both refuse it) | retired (renamed, both refuse the old name) | kubelet (set on the pod, read by no process). python/go: the processes that read it (serve, api, migrate). deployed: the Python Deployment sets it today (apron templates/55-autopilot/gateway). example: a value the test gives it.",
  "vars": [
@@ -204,6 +204,8 @@
    "python": "serve,api",
    "go": "serve,api",
    "class": "same",
+   "deployed": "serve,api",
+   "example": "https://tower.example.test/keys",
    "note": ""
   },
   {

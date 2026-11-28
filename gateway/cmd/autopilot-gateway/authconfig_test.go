@@ -1,7 +1,9 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"log/slog"
 	"strings"
 	"testing"
 )
@@ -88,5 +90,42 @@ func TestAuthConfigJWKSCAFile(t *testing.T) {
 	}
 	if _, _, err = cfg.auth.build("clearance", nil); err == nil || !strings.Contains(err.Error(), "AUTOPILOT_JWKS_CA_FILE") {
 		t.Fatalf("an unreadable CA file must refuse to start, got %v", err)
+	}
+}
+
+// An EKS issuer serves its keys at <issuer>/keys, not <issuer>/jwks.json (403): TOWER_JWKS_URL is taken as given, and
+// leaving it unset on an EKS issuer is warned about at start, naming the setting.
+func TestTowerJWKSURLIsTakenAsGivenAndAnEKSIssuerWithoutOneIsWarned(t *testing.T) {
+	const eks = "https://oidc.eks.us-east-1.amazonaws.com/id/ABCDEF0123456789"
+	tower := map[string]string{"TOWER_ISSUER": eks, "TOWER_CLUSTER": "eks-man", "TOWER_SERVICE_ACCOUNTS": "app-backstage-prod/backstage-ingestor"}
+	run := func(extra map[string]string) (string, string) {
+		var buf bytes.Buffer
+		old := slog.Default()
+		slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+		defer slog.SetDefault(old)
+		env := map[string]string{}
+		for k, v := range tower {
+			env[k] = v
+		}
+		for k, v := range extra {
+			env[k] = v
+		}
+		cfg, err := configFromEnv(envOf(base(env)))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cfg.auth.towerJWKS, buf.String()
+	}
+	got, log := run(map[string]string{"TOWER_JWKS_URL": eks + "/keys"})
+	if got != eks+"/keys" || log != "" {
+		t.Fatalf("explicit URL: got %q, log %q", got, log)
+	}
+	_, log = run(nil)
+	if !strings.Contains(log, "TOWER_JWKS_URL is unset") {
+		t.Fatalf("no warning for an EKS issuer without TOWER_JWKS_URL: %q", log)
+	}
+	tower["TOWER_ISSUER"] = "https://hangarplatform.dev/oidc/hangar-prod"
+	if _, log = run(nil); log != "" {
+		t.Fatalf("a non-EKS issuer was warned about: %q", log)
 	}
 }
