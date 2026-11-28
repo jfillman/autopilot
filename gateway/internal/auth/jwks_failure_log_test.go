@@ -1,0 +1,38 @@
+package auth
+
+import (
+	"bytes"
+	"context"
+	"log/slog"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+)
+
+// A fetch the issuer refuses (EKS answers 403 on <issuer>/jwks.json) is logged with the URL asked and the HTTP status,
+// so a wrong URL no longer looks like a bad token; user info and the query stay out of the log.
+func TestFailedFetchLogsTheURLAndStatus(t *testing.T) {
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusForbidden) }))
+	defer srv.Close()
+	j, err := NewJWKS(srv.URL+"/id/ABC/jwks.json?secret=hush", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := j.Refresh(context.Background()); err == nil {
+		t.Fatal("a 403 fetch reported success")
+	}
+	log := buf.String()
+	for _, want := range []string{"a JWKS fetch failed", "url=" + srv.URL + "/id/ABC/jwks.json", "status=403"} {
+		if !strings.Contains(log, want) {
+			t.Errorf("log lacks %q:\n%s", want, log)
+		}
+	}
+	if strings.Contains(log, "hush") || strings.Contains(log, "secret") {
+		t.Errorf("the query reached the log:\n%s", log)
+	}
+}

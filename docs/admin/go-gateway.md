@@ -1662,7 +1662,7 @@ the token's issuer, behind the same one-minute cache:
 |---|---|---|---|
 | a service account of this cluster | the API server's TokenReview | `<namespace>/<name>`, kind `workload` | `AUTOPILOT_RUN_AUDIENCES` (default `autopilot`) |
 | a person (Dex in the lab) | the issuer's JWKS: signature, issuer, audience, expiry | `user:<claim>`, kind `user` | `AUTOPILOT_OIDC_ISSUER`, `AUTOPILOT_OIDC_AUDIENCE`, `AUTOPILOT_OIDC_ALLOWED_USERS`, `AUTOPILOT_OIDC_JWKS_URL` (default `<issuer>/keys`), `AUTOPILOT_OIDC_USER_CLAIM` (default `email`) |
-| another cluster's service account (Tower's backend) | that cluster's public issuer's JWKS | `<TOWER_CLUSTER>/<namespace>/<name>`, kind `workload` | `TOWER_ISSUER`, `TOWER_CLUSTER`, `TOWER_SERVICE_ACCOUNTS`, `TOWER_JWKS_URL` (default `<issuer>/jwks.json`); the audience is `AUTOPILOT_AUDIENCE` (default `clearance`) |
+| another cluster's service account (Tower's backend) | that cluster's public issuer's JWKS | `<TOWER_CLUSTER>/<namespace>/<name>`, kind `workload` | `TOWER_ISSUER`, `TOWER_CLUSTER`, `TOWER_SERVICE_ACCOUNTS`, `TOWER_JWKS_URL` (default `<issuer>/jwks.json`) (an EKS issuer serves its keys at `<issuer>/keys` and answers 403 on `/jwks.json`: set `TOWER_JWKS_URL` there, Apron renders it; the gateway warns at start when it is unset on an EKS issuer); the audience is `AUTOPILOT_AUDIENCE` (default `clearance`) |
 
 List only run audiences in `AUTOPILOT_RUN_AUDIENCES`: naming another service's audience there makes that service's local
 service-account tokens acceptable as workloads.

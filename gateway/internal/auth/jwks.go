@@ -196,6 +196,35 @@ func (j *JWKS) host() string {
 	return u.Host
 }
 
+// StatusError is a JWKS fetch the issuer answered with something other than 200 (a wrong URL looks like this: EKS
+// answers 403 on <issuer>/jwks.json, whose keys are at <issuer>/keys).
+type StatusError struct {
+	Code   int
+	Status string
+}
+
+func (e *StatusError) Error() string { return "jwks: status " + e.Status }
+
+// logURL is the URL for a log line: scheme, host and path, never user info, query or fragment, so a wrong URL can be
+// found from the log without a secret in it.
+func (j *JWKS) logURL() string {
+	u, err := url.Parse(j.URL)
+	if err != nil || u == nil {
+		return ""
+	}
+	return (&url.URL{Scheme: u.Scheme, Host: u.Host, Path: u.Path}).String()
+}
+
+// logFailure says which URL a failed fetch asked for and what came back, so a wrong URL no longer looks like a bad token.
+func (j *JWKS) logFailure(err error) {
+	status := 0
+	var se *StatusError
+	if errors.As(err, &se) {
+		status = se.Code
+	}
+	slog.Warn("a JWKS fetch failed", "url", j.logURL(), "status", status, "error", err.Error())
+}
+
 var errFetchPanicked = errors.New("jwks: fetch panicked")
 
 // run is one fetch. Whatever happens in it, including a panic, the in-flight state is cleared and the waiters are
@@ -230,6 +259,8 @@ func (j *JWKS) run(ctx context.Context, f *flight) {
 		// Nothing usable (an empty set, or every key skipped): keep the keys held, if any, and retry as after a failure.
 		slog.Warn("a JWKS answered with no usable key; the keys held are kept", "host", j.host())
 		err = errors.New("jwks: no usable key")
+	} else if err != nil {
+		j.logFailure(err)
 	}
 }
 
@@ -317,7 +348,7 @@ func (j *JWKS) fetch(ctx context.Context) (map[string]crypto.PublicKey, []crypto
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		return nil, nil, errors.New("jwks: status " + resp.Status)
+		return nil, nil, &StatusError{Code: resp.StatusCode, Status: resp.Status}
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, jwksMaxBytes+1))
 	if err != nil {

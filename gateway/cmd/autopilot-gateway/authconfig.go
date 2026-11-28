@@ -4,6 +4,7 @@ import (
 	"context"
 	"log/slog"
 	"net/url"
+	"regexp"
 	"strings"
 	"time"
 
@@ -31,6 +32,9 @@ func csv(v string) []string {
 	}
 	return out
 }
+
+// eksIssuer is an EKS cluster's OIDC issuer URL, which serves its keys at <issuer>/keys.
+var eksIssuer = regexp.MustCompile(`^https://oidc\.eks\.[a-z0-9-]+\.amazonaws\.com/id/[0-9A-Fa-f]+$`)
 
 // authConfigFromEnv applies the Python gateway's rules and defaults, with its messages.
 func authConfigFromEnv(env func(string) string) (authConfig, error) {
@@ -61,6 +65,10 @@ func authConfigFromEnv(env func(string) string) (authConfig, error) {
 	if tower != "" {
 		a.towerCluster, a.towerIssuer, a.towerAccounts = cluster, tower, sas
 		a.towerJWKS = getenv(env, "TOWER_JWKS_URL", tower+"/jwks.json")
+		if env("TOWER_JWKS_URL") == "" && eksIssuer.MatchString(tower) {
+			slog.Warn("TOWER_ISSUER is an EKS issuer and TOWER_JWKS_URL is unset: "+tower+"/jwks.json answers 403 there, the keys are at <issuer>/keys; set TOWER_JWKS_URL",
+				"issuer", tower)
+		}
 	}
 	return a, nil
 }
