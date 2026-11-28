@@ -222,7 +222,13 @@ func (j *JWKS) logFailure(err error) {
 	if errors.As(err, &se) {
 		status = se.Code
 	}
-	slog.Warn("a JWKS fetch failed", "url", j.logURL(), "status", status, "error", err.Error())
+	// A transport failure is a *url.Error whose text carries the full URL, query included: log only what it wrapped.
+	msg := err.Error()
+	var ue *url.Error
+	if errors.As(err, &ue) && ue.Err != nil {
+		msg = ue.Op + ": " + ue.Err.Error()
+	}
+	slog.Warn("a JWKS fetch failed", "url", j.logURL(), "status", status, "error", msg)
 }
 
 var errFetchPanicked = errors.New("jwks: fetch panicked")

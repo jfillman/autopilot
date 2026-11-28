@@ -36,3 +36,24 @@ func TestFailedFetchLogsTheURLAndStatus(t *testing.T) {
 		t.Errorf("the query reached the log:\n%s", log)
 	}
 }
+
+// A transport failure (nothing listening) must not carry the URL's query into the log through the error text.
+func TestTransportFailureDoesNotLogTheQuery(t *testing.T) {
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {}))
+	u := srv.URL + "/keys?secret=hush"
+	srv.Close()
+	j, err := NewJWKS(u, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := j.Refresh(context.Background()); err == nil {
+		t.Fatal("a refused connection reported success")
+	}
+	if log := buf.String(); strings.Contains(log, "hush") || !strings.Contains(log, "a JWKS fetch failed") {
+		t.Errorf("log:\n%s", log)
+	}
+}
