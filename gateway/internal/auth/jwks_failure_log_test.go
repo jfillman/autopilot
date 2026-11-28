@@ -57,3 +57,26 @@ func TestTransportFailureDoesNotLogTheQuery(t *testing.T) {
 		t.Errorf("log:\n%s", log)
 	}
 }
+
+// A redirect whose Location cannot be parsed makes the client quote that Location, query included, in its error.
+func TestBadRedirectLocationDoesNotLogTheQuery(t *testing.T) {
+	var buf bytes.Buffer
+	old := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(old) })
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Location", "/keys%zz?secret=hush")
+		w.WriteHeader(http.StatusFound)
+	}))
+	defer srv.Close()
+	j, err := NewJWKS(srv.URL+"/keys", true)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := j.Refresh(context.Background()); err == nil {
+		t.Fatal("a bad redirect reported success")
+	}
+	if log := buf.String(); strings.Contains(log, "hush") || !strings.Contains(log, "a JWKS fetch failed") {
+		t.Errorf("log:\n%s", log)
+	}
+}
