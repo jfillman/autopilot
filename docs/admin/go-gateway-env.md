@@ -90,7 +90,7 @@ Columns: **Python** and **Go** are the processes that read it (`serve` the gatew
 | `SCHEDULES_ENABLED` | serve | serve | serve |  |
 | `TOWER_CLUSTER` | serve,api | serve,api | serve,api |  |
 | `TOWER_ISSUER` | serve,api | serve,api | serve,api |  |
-| `TOWER_JWKS_URL` | serve,api | serve,api | - |  |
+| `TOWER_JWKS_URL` | serve,api | serve,api | serve,api |  |
 | `TOWER_SERVICE_ACCOUNTS` | serve,api | serve,api | serve,api |  |
 | `XR_REQUEST_ENABLED` | serve | serve | - |  |
 
