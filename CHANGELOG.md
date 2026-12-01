@@ -5,6 +5,10 @@ says what each gateway tag adds. The manager cuts the tags.
 
 ## Unreleased
 
+### Fixed (CI: the test workflow reads airframe and glidepath at pinned commits)
+- `test.yaml` checked out airframe and glidepath at `main`, while the vendored copies are taken from a pinned commit, so an airframe merge that touched its contract turned autopilot's main red with no autopilot change (main has failed since airframe `df3aac6`). `test.yaml` now sets `AIRFRAME_REF` and `GLIDEPATH_REF` to the same commits as `gateway-go-image.yaml`, and `tests/test_workflow_pins.py` fails if the two workflows differ or either names a branch.
+- `AIRFRAME_REF` moves from `dc5ffa6` to `87882df`, the commit the vendored contract, AppSpec schema and their Go copies actually match (they were re-vendored after airframe's W-43 without moving the pin). No vendored file changes.
+
 ### Fixed (Go gateway: a failed key-set fetch names the URL and the HTTP status; AW-3, bug 13)
 - A JWKS fetch the issuer refuses used to look like a bad token: the log named only the host. Every failed fetch now logs `a JWKS fetch failed` with the URL asked (scheme, host and path; never user info or query) and the HTTP status (`status=0` for a network error). An EKS issuer serves its keys at `<issuer>/keys` and answers 403 on `<issuer>/jwks.json`, which the gateway builds when `TOWER_JWKS_URL` is unset; the gateway now warns at start when `TOWER_ISSUER` is an EKS issuer and `TOWER_JWKS_URL` is unset. `TOWER_JWKS_URL` was already read by both gateways; `gateway/envtable.json` now marks it `deployed` (serve, api; counts 37 and 24, with an example), so Apron's one JWKS helper renders it into the Deployments and Apron's vendored copy of the table holds the Deployments to it. Tests: `gateway/internal/auth/jwks_failure_log_test.go`, `TestTowerJWKSURLIsTakenAsGivenAndAnEKSIssuerWithoutOneIsWarned`.
 
