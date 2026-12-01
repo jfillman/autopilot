@@ -1,9 +1,14 @@
 name: test
 on: [push, pull_request]
 env:
-  # glidepath ref whose contract the test core's Hangar bundle reads its cicd.yaml scope from (tests/test_cicd_scope.py:
+  # The airframe and glidepath contracts the tests read, PINNED to the same commits as gateway-go-image.yaml
+  # (tests/test_workflow_pins.py fails if they differ). schemas/airframe-contract.json and the other vendored copies are
+  # taken from AIRFRAME_REF, so the drift tests compare against the commit they were copied from, not against whatever
+  # airframe's main is that minute. Bump both workflows together, re-vendor, and let the gates run on the PR.
+  # glidepath: the contract the test core's Hangar bundle reads its cicd.yaml scope from (tests/test_cicd_scope.py:
   # contractsrv serves it as glidepath-api's GET /v1/contract).
-  GLIDEPATH_REF: main
+  AIRFRAME_REF: 87882df4cab2b5190baa8257a4d5120ec49fcad5
+  GLIDEPATH_REF: 75af684aa52cb95bd0f606af81059f357a987924
   # The Clearance core the gateway is tested against: the release whose client pyproject.toml pins
   # (clearance-core-client @ ...@<tag or full commit SHA>). Bump the two together.
   CLEARANCE_REF: v0.44.0
@@ -28,6 +33,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           repository: jfillman/airframe
+          ref: ${{ env.AIRFRAME_REF }}
           path: tech/airframe
       # glidepath's contract: the Hangar bundle's source (tests/clearance_core/contractsrv.py serves it)
       - uses: actions/checkout@v4
