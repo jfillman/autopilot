@@ -82,7 +82,7 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "anthropic", marker = "extra == 'test'", specifier = ">=0.40,<3" },
-    { name = "clearance-core-client", git = "https://github.com/jfillman/clearance?subdirectory=clients%2Fpython&rev=v0.44.0" },
+    { name = "clearance-core-client", url = "https://github.com/jfillman/clearance/releases/download/v0.63.0/clearance_core_client-0.63.0-py3-none-any.whl" },
     { name = "jsonschema", specifier = ">=4.20" },
     { name = "langgraph", marker = "extra == 'test'", specifier = ">=1.2,<2" },
     { name = "mcp", specifier = ">=2" },
@@ -350,8 +350,15 @@ wheels = [
 
 [[package]]
 name = "clearance-core-client"
-version = "0.44.0"
-source = { git = "https://github.com/jfillman/clearance?subdirectory=clients%2Fpython&rev=v0.44.0#ed00276f7a5dfe4b9547e73f93ea0d4fa3bd8560" }
+version = "0.63.0"
+source = { url = "https://github.com/jfillman/clearance/releases/download/v0.63.0/clearance_core_client-0.63.0-py3-none-any.whl" }
+wheels = [
+    { url = "https://github.com/jfillman/clearance/releases/download/v0.63.0/clearance_core_client-0.63.0-py3-none-any.whl", hash = "sha256:0e3c2de5da3683e181f4370bb0e15c72d772ea3e40c422ef56af58c805f09f4b" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "pytest", marker = "extra == 'test'", specifier = ">=8" }]
+provides-extras = ["test"]
 
 [[package]]
 name = "click"

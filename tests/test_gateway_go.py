@@ -112,7 +112,11 @@ def test_every_python_gateway_file_is_classified_so_a_new_module_cannot_be_forgo
 def test_the_go_client_of_clearance_is_the_release_the_python_client_and_the_test_core_are():
     import re
     ci = re.search(r"^  CLEARANCE_REF: (\S+)", (ROOT / ".github" / "workflows" / "test.yaml").read_text(), re.M).group(1)
-    py = re.search(r"clearance@(v[\d.]+)#subdirectory=clients/python", (ROOT / "pyproject.toml").read_text()).group(1)
+    # The Python client is the release's published wheel, pinned by sha256 (releases/download/<tag>/clearance_core_client-<n>-...whl#sha256=).
+    m = re.search(r"releases/download/(v[\d.]+)/clearance_core_client-([\d.]+)-py3-none-any\.whl#sha256=[0-9a-f]{64}",
+                  (ROOT / "pyproject.toml").read_text())
+    assert m and m.group(1) == "v" + m.group(2), "pyproject.toml must pin the release wheel (tag and file version agree) with its sha256"
+    py = m.group(1)
     go = re.search(r"github.com/jfillman/clearance (v[\d.]+)", (GATEWAY / "go.mod").read_text()).group(1)
     assert ci == py == go, f"CI core {ci}, Python client {py}, Go client {go}: bump the three together"
     rel = re.search(r"^  CLEARANCE_REF: (\S+)", (ROOT / ".github" / "workflows" / "gateway-go-image.yaml").read_text(), re.M).group(1)

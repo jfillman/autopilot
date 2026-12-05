@@ -28,7 +28,7 @@ on:
 env:
   # The Clearance core the gateway is replayed and conformance-tested against: the release gateway/go.mod and pyproject.toml pin and
   # test.yaml runs. tests/test_gateway_go.py fails if this and test.yaml differ.
-  CLEARANCE_REF: v0.44.0
+  CLEARANCE_REF: v0.63.0
   # The contracts the generators and tests read, PINNED to commits (a tag push must not depend on whatever main is that minute). Bump them
   # on purpose: `gh api repos/jfillman/airframe/commits/main --jq .sha` (and glidepath), change the two lines, and let the gates run on the PR.
   AIRFRAME_REF: 87882df4cab2b5190baa8257a4d5120ec49fcad5

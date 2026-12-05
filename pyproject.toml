@@ -10,10 +10,10 @@ requires-python = ">=3.11"
 license = "Apache-2.0"
 license-files = ["LICENSE", "NOTICE"]
 # The Clearance core decides and records over its HTTP API (src/autopilot/engine/core.py), through the client generated
-# from its contract (clearance clients/python), pinned by the clearance release tag; CI builds the core under test from
+# from its contract (clearance clients/python), pinned to the release's published wheel with its sha256 (SHA256SUMS); CI builds the core under test from
 # the same tag (.github/workflows/test.yaml CLEARANCE_REF), so the two move together.
 # Nothing here imports the `clearance` package (it left clearance in v0.30.0; tests/engine/test_boundary.py).
-dependencies = ["clearance-core-client @ git+https://github.com/jfillman/clearance@v0.44.0#subdirectory=clients/python",
+dependencies = ["clearance-core-client @ https://github.com/jfillman/clearance/releases/download/v0.63.0/clearance_core_client-0.63.0-py3-none-any.whl#sha256=0e3c2de5da3683e181f4370bb0e15c72d772ea3e40c422ef56af58c805f09f4b",
                 "jsonschema>=4.20", "pyyaml>=6", "mcp>=2", "pyjwt[crypto]>=2.8", "uvicorn>=0.30",
                 "psycopg[binary]>=3.2"]
 

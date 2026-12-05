@@ -5,6 +5,10 @@ says what each gateway tag adds. The manager cuts the tags.
 
 ## Unreleased
 
+### Changed (Clearance moves from v0.44.0 to v0.63.0: the Python and Go clients and the test core)
+- The Clearance pin is now v0.63.0 (released 2026-12-05) in `CLEARANCE_REF` of `test.yaml` and `gateway-go-image.yaml`, the Python client in `pyproject.toml` and `uv.lock`, and `github.com/jfillman/clearance` in `gateway/go.mod` and `go.sum` (`golang.org/x/sys` v0.41.0 to v0.49.0 comes with it). The v0.44.0 clients reject response fields a current core sends, so they were unsupported against the cores now running (0.59 and later). No source change was needed.
+- The Python client is pinned to the release's published wheel, `clearance_core_client-0.63.0-py3-none-any.whl`, by URL and the sha256 from the release's `SHA256SUMS`, instead of a `git+https` ref with a subdirectory: the install no longer clones the Clearance repository, and pip and uv both verify the hash. `tests/test_gateway_go.py` reads the new form.
+
 ### Fixed (CI: the test workflow reads airframe and glidepath at pinned commits)
 - `test.yaml` checked out airframe and glidepath at `main`, while the vendored copies are taken from a pinned commit, so an airframe merge that touched its contract turned autopilot's main red with no autopilot change (main has failed since airframe `df3aac6`). `test.yaml` now sets `AIRFRAME_REF` and `GLIDEPATH_REF` to the same commits as `gateway-go-image.yaml`, and `tests/test_workflow_pins.py` fails if the two workflows differ or either names a branch.
 - `AIRFRAME_REF` moves from `dc5ffa6` to `87882df`, the commit the vendored contract, AppSpec schema and their Go copies actually match (they were re-vendored after airframe's W-43 without moving the pin). No vendored file changes.
