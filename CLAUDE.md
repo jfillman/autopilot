@@ -55,7 +55,7 @@ Images are released by git tag, cut by the manager (`CHANGELOG.md`): `gateway-v*
 ## Gotchas
 
 - The Clearance version is pinned in three places that move together: `CLEARANCE_REF` in `test.yaml`, the client pin in
-  `pyproject.toml` and the `github.com/jfillman/clearance` requirement in `gateway/go.mod`.
+  `pyproject.toml` (the release's published wheel URL with its sha256 from the release's `SHA256SUMS`; `uv.lock` follows) and the `github.com/jfillman/clearance` requirement in `gateway/go.mod`.
 - `contract/` and the `tools/gen_gateway_*.py` outputs are generated; CI checks them with `--check`.
 - The AppSpec schema is vendored from airframe's `contract/appspec.schema.json`; `tests/test_airframe_plan.py` fails when it
   drifts (when an airframe checkout is present, as in CI).

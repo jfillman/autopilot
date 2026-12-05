@@ -10,8 +10,8 @@ env:
   AIRFRAME_REF: 87882df4cab2b5190baa8257a4d5120ec49fcad5
   GLIDEPATH_REF: 75af684aa52cb95bd0f606af81059f357a987924
   # The Clearance core the gateway is tested against: the release whose client pyproject.toml pins
-  # (clearance-core-client @ ...@<tag or full commit SHA>). Bump the two together.
-  CLEARANCE_REF: v0.44.0
+  # (clearance-core-client @ the release wheel URL for that tag). Bump the two together.
+  CLEARANCE_REF: v0.63.0
   # The Go gateway (gateway/, A-9) imports Clearance's Go client from the same release: gateway/go.mod requires
   # github.com/jfillman/clearance at this ref. Bump the three together.
 jobs:
