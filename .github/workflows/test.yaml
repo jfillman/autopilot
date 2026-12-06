@@ -41,8 +41,8 @@ jobs:
           repository: jfillman/glidepath
           ref: ${{ env.GLIDEPATH_REF }}
           path: tech/glidepath
-      # The Clearance core at the pinned release: the test core is a plain `go build ./cmd/clearance` of it
-      # (tests/conftest.py), run as `clearance core --memory --insecure-dev-auth --max-clock-skew 0`.
+      # Clearance's source at the pinned release, for its golden corpus only (testdata/golden, internal/decide/golden), which
+      # the corpus replay tests read and Clearance does not publish yet. The core under test comes from the released image.
       - uses: actions/checkout@v4
         with:
           repository: jfillman/clearance
@@ -50,20 +50,28 @@ jobs:
           path: tech/clearance
       - uses: actions/setup-go@v5
         with:
-          go-version-file: tech/clearance/go.mod
-          cache-dependency-path: tech/clearance/go.sum
+          go-version-file: gateway/go.mod
+          cache-dependency-path: gateway/go.sum
+      # The Clearance core under test is the released binary, copied out of the released image (consumed as published,
+      # like the client wheel); it is static (CGO off, distroless), so it runs on the runner as is.
+      - name: The Clearance core binary, from the released image
+        run: |
+          IMG=ghcr.io/jfillman/clearance:${CLEARANCE_REF}
+          docker pull "$IMG"
+          id=$(docker create "$IMG")
+          docker cp "$id:/clearance" "$RUNNER_TEMP/clearance-core"
+          docker rm "$id"
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
       - run: pip install -e ".[test]"
-      # The released core image, unmodified (tests/test_core_container.py). A commit pin has no released image
-      # yet: the image is built from the same checkout with the release's Dockerfile.
+      # The released core image, unmodified (tests/test_core_container.py). CLEARANCE_REF is always a release tag.
       - name: Start the core container
         run: |
           # Hangar's policy bundle and its glidepath source (a file here; the suite's test core reads it over HTTP),
           # and the names Hangar passes the core (policy/hangar/core-env.json).
           IMG=ghcr.io/jfillman/clearance:${CLEARANCE_REF}
-          docker pull "$IMG" || docker build -t "$IMG" tech/clearance
+          docker pull "$IMG"
           python -c 'import json; [print(f"{k}={v}") for k, v in json.load(open("policy/hangar/core-env.json")).items() if not k.startswith("$")]' > "$RUNNER_TEMP/core.env"
           docker run -d --name clearance-core -p 8089:8080 --env-file "$RUNNER_TEMP/core.env" \
             -v "$PWD/policy/hangar:/etc/clearance/bundles/hangar:ro" -v "$PWD/tech/glidepath/contract:/etc/clearance/sources/glidepath:ro" \
@@ -77,6 +85,7 @@ jobs:
       - run: pytest -q
         env:
           HANGAR_TECH: ${{ github.workspace }}/tech
+          CLEARANCE_CORE_BIN: ${{ runner.temp }}/clearance-core
           CLEARANCE_SRC: ${{ github.workspace }}/tech/clearance
           AUTOPILOT_TEST_PG: postgresql://postgres:pw@127.0.0.1:5432/postgres
           AUTOPILOT_CORE_CONTAINER_URL: http://127.0.0.1:8089
