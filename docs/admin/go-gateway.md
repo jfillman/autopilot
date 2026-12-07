@@ -57,7 +57,7 @@ touched what the Go gateway carries and are now in Go, each with a test:
 
 | Python change | In Go now |
 |---|---|
-| The decision path's attempt timeout 250 ms to 1 s, `CLEARANCE_CORE_TIMEOUT`, retry and breaker named | `core.ClientOptions`, `CLEARANCE_CORE_TIMEOUT` (0.05 to 30, a bad value refuses to start); the Go client is v0.63.0 (it was v0.31.0 while CI and Python were on v0.44.0, then v0.44.0 until v0.63.0) |
+| The decision path's attempt timeout 250 ms to 1 s, `CLEARANCE_CORE_TIMEOUT`, retry and breaker named | `core.ClientOptions`, `CLEARANCE_CORE_TIMEOUT` (0.05 to 30, a bad value refuses to start); the Go client is v0.64.0 (it was v0.31.0 while CI and Python were on v0.44.0, then v0.44.0 until v0.63.0, then v0.63.0) |
 | Run pods' token audience: `AUTOPILOT_RUN_AUDIENCES` (default `autopilot`); TokenReview asks for the whole set and accepts a token carrying any | `auth.Workload.Audiences`, `AUTOPILOT_RUN_AUDIENCES`. `AUTOPILOT_AUDIENCE` stays Tower's foreign-token audience (S1) and no longer picks what a workload token is checked for |
 | A backend failure: the outcome reads `error:<Class>: <evidence>`, the agent gets `backend error: <agent message>` when the error offers one, the gateway logs session, tool and evidence | `dispatch.ErrorResult`, `BackendError`, `logBackendFailure`; the Prometheus and Loki errors carry the Python `ReadError`'s text and class name |
 | `Session.signals` (what the session's calls did, for a run's warnings) | kept whole across a load and a save, so a session the Python gateway wrote keeps it; the counting itself is S2 |
@@ -1197,7 +1197,7 @@ and the planner's, YAML writer's, `FuzzKubeAllowlist` (5 minutes in three runs, 
 
 The Go gateway now owns the agent definition set: it reads the bundled definitions and the Agent XRs, validates every definition against the
 JSON schema in the words Python does, decides which pins become agents, keeps the live set, and publishes the whole set to the policy core
-(`PUT /v1/definitions`, through the Clearance Go client, v0.63.0). Python sources: `engine/definitions.py` (`Source`, `Loaded`, `Rejected`,
+(`PUT /v1/definitions`, through the Clearance Go client, v0.64.0). Python sources: `engine/definitions.py` (`Source`, `Loaded`, `Rejected`,
 `from_pin`, `Definitions`), `engine/profile.py` (`parse`, `load_dir`, the baseline deny lists), the schema `engine/schemas/agent-definition.schema.json`
 (copied into the Go package by `tools/gen_gateway_definitions.py`, which fails its `--check` when the copy differs, and embedded), `agent_xrs.py`
 (`AgentXRs`, `DefinitionsPublisher`) and, from `engine/core.py` and `engine/dispatch.py`, `publish_definitions` and `apply_cluster_definitions`.
@@ -1841,6 +1841,6 @@ looked up per call.
 `serve` needs no new variable for runs: the run backend is the in-cluster Kubernetes API (as the Python gateway always uses it),
 so the gateway's identity needs the Role on AgentRuns in `autopilot-runs` it already has.
 
-Tests: `cd gateway && go vet ./... && go test -race ./...`. The replay needs a clearance checkout (`CLEARANCE_SRC`) and the
+Tests: `cd gateway && go vet ./... && go test -race ./...`. The replay needs the release's published corpus (`golden-corpus.jsonl` in the directory `CLEARANCE_CORPUS_DIR` names) and the
 core binary (`CLEARANCE_CORE_BIN`); the database tests need a scratch Postgres (`AUTOPILOT_TEST_PG`); without them those
 tests skip. `pytest tests/test_gateway_go.py` runs all of it with the suite's core, and the drift guard.
