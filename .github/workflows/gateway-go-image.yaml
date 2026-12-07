@@ -82,6 +82,8 @@ jobs:
           repository: jfillman/glidepath
           ref: ${{ env.GLIDEPATH_REF }}
           path: tech/glidepath
+      # Clearance's source at the pinned release, for its golden corpus only (the replay reads testdata/golden), which
+      # Clearance does not publish yet. The core binary comes from the released image below.
       - uses: actions/checkout@v4
         with:
           repository: jfillman/clearance
@@ -104,9 +106,15 @@ jobs:
           python tools/gen_gateway_env_table.py --check
         env:
           HANGAR_TECH: ${{ github.workspace }}/tech
-      - name: The Clearance core binary (the replay's and the tests' cores)
-        run: go build -o "$RUNNER_TEMP/clearance-core" ./cmd/clearance
-        working-directory: tech/clearance
+      # The Clearance core under test is the released binary, copied out of the released image (consumed as published,
+      # like the client wheel); it is static (CGO off, distroless), so it runs on the runner as is.
+      - name: The Clearance core binary (the replay's and the tests' cores), from the released image
+        run: |
+          IMG=ghcr.io/jfillman/clearance:${CLEARANCE_REF}
+          docker pull "$IMG"
+          id=$(docker create "$IMG")
+          docker cp "$id:/clearance" "$RUNNER_TEMP/clearance-core"
+          docker rm "$id"
       - name: go vet
         run: go vet ./...
         working-directory: gateway
