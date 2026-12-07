@@ -129,11 +129,11 @@ Design, plan and diagrams: `../hangar/docs/autopilot/` (start at `README.md`).
 ## What is built and tested
 
 `./.venv/bin/python -m pytest -q` runs 925 tests (A-7 on main with A-1, A-4 and A-5, clearance v0.31.0, 2026-11-04: 915 pass and 10 skip without `AUTOPILOT_TEST_PG` or a core container), no cluster needed, against a real Clearance core:
-`tests/conftest.py` builds the unmodified clearance binary from a checkout (`go build ./cmd/clearance`;
-`CLEARANCE_SRC`, or `$HANGAR_TECH/clearance`; CI checks out the ref the client is pinned at) and runs it as
+`tests/conftest.py` runs the unmodified clearance binary (`CLEARANCE_CORE_BIN`; CI copies it out of the released image at the
+ref the client is pinned at; Clearance's source is not read) as
 `clearance core --memory --insecure-dev-auth --max-clock-skew 0 --listen 127.0.0.1:0` (the tests run on a fixed
 clock), reading its address from the core's "clearance core serving" log line and the chain it wrote from
-`GET /v1/dev/records` (`tests/clearance_core/coreenv.py`). `CLEARANCE_CORE_BIN` names a built one. Three tests need more and skip without it:
+`GET /v1/dev/records` (`tests/clearance_core/coreenv.py`). The Go replay reads Clearance's published `golden-corpus.jsonl` from `CLEARANCE_CORPUS_DIR` (CI downloads it from the pinned release and checks it against the release's `SHA256SUMS`). Three tests need more and skip without it:
 `tests/test_gateway_pg.py` (`AUTOPILOT_TEST_PG`, a Postgres server for scratch databases) and
 `tests/test_core_container.py` (`AUTOPILOT_CORE_CONTAINER_URL`, the released core image, unmodified); CI runs both.
 One more skips without a gitops-cluster-dev checkout.

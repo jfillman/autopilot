@@ -23,7 +23,8 @@ Hangar is an internal developer platform: a Crossplane control plane, Argo CD/Gi
 There is no Makefile and no linter. `.github/workflows/test.yaml` (every push and pull request) runs:
 
 - `pip install -e ".[test]"`, then `autopilot preflight run --all`, then `pytest -q`.
-- The suite needs a Clearance core built from the pinned `CLEARANCE_REF` checked out beside this repo, sibling
+- The suite needs the Clearance core binary copied from the released image at the pinned `CLEARANCE_REF` (`CLEARANCE_CORE_BIN`), the release's
+  published `golden-corpus.jsonl` (`CLEARANCE_CORPUS_DIR`; CI downloads it and checks it against `SHA256SUMS`; Clearance's source is never checked out), sibling
   checkouts of airframe and glidepath (`HANGAR_TECH`), and Postgres (`AUTOPILOT_TEST_PG`); see the workflow's `env` and steps.
 - Go gateway, from `gateway/`: `go vet ./...` and `go test -race -count=1 ./...` (`gateway-go-image.yaml` runs these on
   pull requests that touch `gateway/`, `agents/`, `schemas/`, `runtime/catalog.yaml` or `preflight/cases/`, with the

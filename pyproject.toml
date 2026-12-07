@@ -13,7 +13,7 @@ license-files = ["LICENSE", "NOTICE"]
 # from its contract (clearance clients/python), pinned to the release's published wheel with its sha256 (SHA256SUMS); CI builds the core under test from
 # the same tag (.github/workflows/test.yaml CLEARANCE_REF), so the two move together.
 # Nothing here imports the `clearance` package (it left clearance in v0.30.0; tests/engine/test_boundary.py).
-dependencies = ["clearance-core-client @ https://github.com/jfillman/clearance/releases/download/v0.63.0/clearance_core_client-0.63.0-py3-none-any.whl#sha256=0e3c2de5da3683e181f4370bb0e15c72d772ea3e40c422ef56af58c805f09f4b",
+dependencies = ["clearance-core-client @ https://github.com/jfillman/clearance/releases/download/v0.64.0/clearance_core_client-0.64.0-py3-none-any.whl#sha256=cc9f0ec3bf5a04d9b9db40e6e242c6aa7dc7c35c8dee78299b90d5984552d582",
                 "jsonschema>=4.20", "pyyaml>=6", "mcp>=2", "pyjwt[crypto]>=2.8", "uvicorn>=0.30",
                 "psycopg[binary]>=3.2"]
 

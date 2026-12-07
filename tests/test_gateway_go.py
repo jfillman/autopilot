@@ -123,22 +123,19 @@ def test_the_go_client_of_clearance_is_the_release_the_python_client_and_the_tes
     assert rel == ci, f"the Go image's release workflow tests against core {rel}, test.yaml against {ci}: bump both"
 
 
-def _clearance_src() -> str | None:
-    for cand in (os.environ.get("CLEARANCE_SRC"),
-                 os.path.join(os.environ["HANGAR_TECH"], "clearance") if os.environ.get("HANGAR_TECH") else None,
-                 str(ROOT.parent / "clearance")):
-        if cand and (Path(cand) / "testdata" / "golden" / "corpus.jsonl").is_file():
-            return cand
-    return None
+def _corpus_dir() -> str | None:
+    """The directory holding the release's published golden-corpus.jsonl (CLEARANCE_CORPUS_DIR)."""
+    cand = os.environ.get("CLEARANCE_CORPUS_DIR")
+    return cand if cand and (Path(cand) / "golden-corpus.jsonl").is_file() else None
 
 
 @needs_go
 def test_the_go_module_builds_vets_and_passes_its_tests():
     env = {**os.environ, "CGO_ENABLED": "1", "GOFLAGS": "-mod=readonly"}
     env["CLEARANCE_CORE_BIN"] = os.environ["AUTOPILOT_TEST_CORE_BIN"]   # the binary conftest built: the replay's cores
-    src = _clearance_src()
+    src = _corpus_dir()
     if src:
-        env["CLEARANCE_SRC"] = src
+        env["CLEARANCE_CORPUS_DIR"] = src
     for cmd in (["go", "vet", "./..."], ["go", "test", "-race", "-count=1", "./..."]):
         r = subprocess.run(cmd, cwd=GATEWAY, capture_output=True, text=True, env=env, timeout=900)
         assert r.returncode == 0, f"{' '.join(cmd)}\n{r.stdout[-6000:]}\n{r.stderr[-3000:]}"

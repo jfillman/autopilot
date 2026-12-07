@@ -28,7 +28,7 @@ on:
 env:
   # The Clearance core the gateway is replayed and conformance-tested against: the release gateway/go.mod and pyproject.toml pin and
   # test.yaml runs. tests/test_gateway_go.py fails if this and test.yaml differ.
-  CLEARANCE_REF: v0.63.0
+  CLEARANCE_REF: v0.64.0
   # The contracts the generators and tests read, PINNED to commits (a tag push must not depend on whatever main is that minute). Bump them
   # on purpose: `gh api repos/jfillman/airframe/commits/main --jq .sha` (and glidepath), change the two lines, and let the gates run on the PR.
   AIRFRAME_REF: 87882df4cab2b5190baa8257a4d5120ec49fcad5
@@ -82,13 +82,18 @@ jobs:
           repository: jfillman/glidepath
           ref: ${{ env.GLIDEPATH_REF }}
           path: tech/glidepath
-      # Clearance's source at the pinned release, for its golden corpus only (the replay reads testdata/golden), which
-      # Clearance does not publish yet. The core binary comes from the released image below.
-      - uses: actions/checkout@v4
-        with:
-          repository: jfillman/clearance
-          ref: ${{ env.CLEARANCE_REF }}
-          path: tech/clearance
+      # Clearance's published decision-replay corpus (golden-corpus.jsonl; golden-subjects.jsonl is fetched with it) and
+      # the release's SHA256SUMS, from the pinned release's assets and verified against it. Nothing of Clearance's source
+      # is read: the core under test comes from the released image.
+      - name: Clearance's golden corpus, from the release assets
+        run: |
+          mkdir -p "$RUNNER_TEMP/clearance-release"
+          gh release download "$CLEARANCE_REF" -R jfillman/clearance -D "$RUNNER_TEMP/clearance-release" \
+            -p golden-corpus.jsonl -p golden-subjects.jsonl -p SHA256SUMS
+          (cd "$RUNNER_TEMP/clearance-release" && sha256sum -c --ignore-missing SHA256SUMS | tee checked.txt \
+            && grep -q '^golden-corpus.jsonl: OK' checked.txt && grep -q '^golden-subjects.jsonl: OK' checked.txt)
+        env:
+          GH_TOKEN: ${{ github.token }}
       - uses: actions/setup-go@v5
         with:
           go-version-file: gateway/go.mod
@@ -124,7 +129,7 @@ jobs:
         env:
           CGO_ENABLED: "1"
           CLEARANCE_CORE_BIN: ${{ runner.temp }}/clearance-core
-          CLEARANCE_SRC: ${{ github.workspace }}/tech/clearance
+          CLEARANCE_CORPUS_DIR: ${{ runner.temp }}/clearance-release
           HANGAR_TECH: ${{ github.workspace }}/tech
           AUTOPILOT_TEST_PG: postgresql://postgres:pw@127.0.0.1:5432/postgres
       - name: Replay of Clearance's golden corpus through the Go gateway
@@ -134,7 +139,7 @@ jobs:
         working-directory: gateway
         env:
           CLEARANCE_CORE_BIN: ${{ runner.temp }}/clearance-core
-          CLEARANCE_SRC: ${{ github.workspace }}/tech/clearance
+          CLEARANCE_CORPUS_DIR: ${{ runner.temp }}/clearance-release
       - name: The environment table matches the Python source
         run: pytest -q --noconftest tests/test_gateway_env_table.py
   image:

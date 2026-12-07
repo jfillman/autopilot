@@ -1,5 +1,5 @@
 // Package replay proves the Go gateway decides and records exactly as the Python gateway did: Clearance's golden
-// corpus (testdata/golden/corpus.jsonl in the clearance checkout, recorded from the Python engine over its whole test
+// corpus (golden-corpus.jsonl, a Clearance release asset, recorded from the Python engine over its whole test
 // suite and the fixture agents' calls) is replayed through the Go gateway's own code. For every line it can take:
 //
 //  1. the evaluation the Go gateway BUILDS from the corpus line's inputs (principal, session, scope, arguments) equals
@@ -11,8 +11,8 @@
 //  4. the decision record the core writes has the corpus line's fields (agent, args_sha256, decision, parent,
 //     principal, rule, session, target, task_id, tier, tool, ts, and result for a deny).
 //
-// Needs the core binary (CLEARANCE_CORE_BIN, as tests/conftest.py builds it) and a clearance checkout with the corpus
-// (CLEARANCE_SRC); without them it skips. A replay that compares nothing proves nothing, so it also fails when a
+// Needs the core binary (CLEARANCE_CORE_BIN, copied from the released image) and the release's published corpus
+// (CLEARANCE_CORPUS_DIR); without them it skips. A replay that compares nothing proves nothing, so it also fails when a
 // category it should have compared is empty, and TestReplayDetectsDrift shows a changed field is noticed.
 package replay
 
@@ -73,9 +73,9 @@ type line struct {
 	} `json:"compare"`
 }
 
-func loadCorpus(t testing.TB, src string) []line {
+func loadCorpus(t testing.TB, dir string) []line {
 	t.Helper()
-	f, err := os.Open(filepath.Join(src, "testdata", "golden", "corpus.jsonl"))
+	f, err := os.Open(filepath.Join(dir, "golden-corpus.jsonl"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -810,9 +810,9 @@ func (r *replayer) report() {
 
 // TestCorpusRequestsIdentical needs only the corpus: every evaluation the Go gateway builds equals the Python one.
 func TestCorpusRequestsIdentical(t *testing.T) {
-	src := clearanceSrc(t)
+	src := corpusDir(t)
 	if src == "" {
-		t.Skip("no clearance checkout with the golden corpus (set CLEARANCE_SRC)")
+		t.Skip("no golden corpus (set CLEARANCE_CORPUS_DIR to a directory holding the release's golden-corpus.jsonl)")
 	}
 	r := newReplayer(t)
 	ctx := context.Background()
@@ -844,9 +844,9 @@ func coresOrSkip(t testing.TB) map[string]*coreProc {
 // TestCorpusReplaysThroughGateway: every decision the Python gateway got, the Go gateway gets, from a real core, and
 // leaves its session and the core's record as the Python one did.
 func TestCorpusReplaysThroughGateway(t *testing.T) {
-	src := clearanceSrc(t)
+	src := corpusDir(t)
 	if src == "" {
-		t.Skip("no clearance checkout with the golden corpus (set CLEARANCE_SRC)")
+		t.Skip("no golden corpus (set CLEARANCE_CORPUS_DIR to a directory holding the release's golden-corpus.jsonl)")
 	}
 	r := newReplayer(t)
 	r.cores = coresOrSkip(t)
@@ -868,9 +868,9 @@ func TestCorpusReplaysThroughGateway(t *testing.T) {
 // TestReplayDetectsDrift: a one-field change to the evaluation the gateway builds makes the replay fail, so a pass is
 // not vacuous.
 func TestReplayDetectsDrift(t *testing.T) {
-	src := clearanceSrc(t)
+	src := corpusDir(t)
 	if src == "" {
-		t.Skip("no clearance checkout with the golden corpus (set CLEARANCE_SRC)")
+		t.Skip("no golden corpus (set CLEARANCE_CORPUS_DIR to a directory holding the release's golden-corpus.jsonl)")
 	}
 	r := newReplayer(t)
 	r.shown = 1 << 30 // quiet

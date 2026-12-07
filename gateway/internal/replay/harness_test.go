@@ -25,25 +25,19 @@ func repoRoot(t testing.TB) string {
 	return root
 }
 
-// clearanceSrc finds a clearance checkout that has the golden corpus: CLEARANCE_SRC, HANGAR_TECH/clearance, or a
-// sibling of the repo.
-func clearanceSrc(t testing.TB) string {
+// corpusDir is the directory holding Clearance's published golden-corpus.jsonl (a release asset, checked against the
+// release's SHA256SUMS before it gets here): CLEARANCE_CORPUS_DIR. It is empty when the variable is unset or the file
+// is not there, and the replay tests skip.
+func corpusDir(t testing.TB) string {
 	t.Helper()
-	root := repoRoot(t)
-	cands := []string{os.Getenv("CLEARANCE_SRC")}
-	if h := os.Getenv("HANGAR_TECH"); h != "" {
-		cands = append(cands, filepath.Join(h, "clearance"))
+	d := os.Getenv("CLEARANCE_CORPUS_DIR")
+	if d == "" {
+		return ""
 	}
-	cands = append(cands, filepath.Join(root, "..", "clearance"))
-	for _, c := range cands {
-		if c == "" {
-			continue
-		}
-		if _, err := os.Stat(filepath.Join(c, "testdata", "golden", "corpus.jsonl")); err == nil {
-			return c
-		}
+	if _, err := os.Stat(filepath.Join(d, "golden-corpus.jsonl")); err != nil {
+		return ""
 	}
-	return ""
+	return d
 }
 
 const gatewayPrincipal = "autopilot-system/autopilot-gateway"
