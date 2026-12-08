@@ -139,12 +139,18 @@ def test_vendored_sidecar_helpers_match_airframes():
         "src/autopilot/vendor/airframe_sidecars.py drifted from airframe's tools/sidecars.py - copy it over")
 
 
+def test_contract_carries_the_rules_explain_reads():
+    rules = at.CONTRACT.get("rules")
+    assert rules, "schemas/airframe-contract.json has no `rules` key: re-vendor airframe v0.3.180 or later"
+    assert all(set(v) >= {"title", "description"} for v in rules.values())
+
+
 @pytest.mark.skipif(not (AIRFRAME / "tools" / "airframe-validate").exists(), reason="airframe checkout not present")
-def test_af_rules_name_exactly_the_ids_airframe_validate_can_emit():
+def test_contract_rules_name_exactly_the_ids_airframe_validate_can_emit():
     src = (AIRFRAME / "tools" / "airframe-validate").read_text() + (AIRFRAME / "tools" / "deadend_rules.py").read_text()
     emitted = set(re.findall(r'"(AF-[A-Z]+-\d{3})"', src))
-    assert emitted and emitted == set(at.AF_RULES), (
-        f"airframe-validate emits {sorted(emitted - set(at.AF_RULES))} not in AF_RULES; AF_RULES has {sorted(set(at.AF_RULES) - emitted)} it never emits")
+    assert emitted and emitted == set(at.CONTRACT["rules"]), (
+        f"airframe-validate emits {sorted(emitted - set(at.CONTRACT['rules']))} not in the contract rules; the contract has {sorted(set(at.CONTRACT['rules']) - emitted)} it never emits")
 
 
 def load_airframe_verify():
@@ -197,7 +203,7 @@ def test_capabilities_answers_from_the_bundle(gw):
 def test_explain_covers_rules_reasons_and_known_failures(gw):
     sid = open_(gw)
     r = gw.call("alice", sid, "airframe.explain", {"rule": "AF-SECRET-001"}).data
-    assert r["severity"] == "error" and "references" in r["hint"]
+    assert r["description"] == at.CONTRACT["rules"]["AF-SECRET-001"]["description"] and r["title"] == at.CONTRACT["rules"]["AF-SECRET-001"]["title"]
     reason = gw.call("alice", sid, "airframe.explain", {"rule": "RedisReleaseFailed"}).data
     assert reason["matches"][0]["kind"] == "Redis" and reason["matches"][0]["condition"] == "ComponentReady"
     kf = gw.call("alice", sid, "airframe.explain", {"rule": "AdmissionWebhookUnavailable"}).data

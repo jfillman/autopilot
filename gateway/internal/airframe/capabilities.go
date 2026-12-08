@@ -59,44 +59,12 @@ func FindKind(name string) (sc, xrd *definitions.OMap) {
 	return nil, nil
 }
 
-// -- AF-* rules (airframe_tools.AF_RULES) ---------------------------------------------------------------------------------------
+// -- AF-* rules (the contract's `rules`) -------------------------------------------------------------------------------------
 
-// AFRules are airframe-validate's rules; the bundle does not carry them. The Python test fails when the table and the ids
-// airframe-validate can emit differ; this copy is held equal to Python's by the fixtures.
-var afRuleIDs = []string{
-	"AF-SCHEMA-001",
-	"AF-SCHEMA-002",
-	"AF-RENDER-001",
-	"AF-COMP-001",
-	"AF-COMP-002",
-	"AF-COMP-003",
-	"AF-SVC-001",
-	"AF-CLUSTER-001",
-	"AF-ENV-001",
-	"AF-SECRET-001",
-	"AF-OWNER-001",
-	"AF-XR-001",
-	"AF-XR-002",
-	"AF-XR-003",
-	"AF-XR-004",
-}
-
-var afRules = map[string][4]string{ // mode, severity, description, hint
-	"AF-SCHEMA-001":  {"values, xr", "error", "An unknown key: the strict schema (values.schema.json, or the XRD with additionalProperties:false) has no such field.", "Fix the spelling (the problem's hint names the closest real key) or remove the key."},
-	"AF-SCHEMA-002":  {"values, xr", "error", "A wrong type or value for a field, or the file is not valid YAML.", "See the field's schema in values.schema.json (or the XRD)."},
-	"AF-RENDER-001":  {"values", "error", "helm template failed on the airframe-application chart with this file (a chart render guard, or values the chart rejects).", "Fix the value the message names, then validate again."},
-	"AF-COMP-001":    {"values", "error", "A components[] entry has an unknown component type.", "Use one of the component types airframe.capabilities lists under components."},
-	"AF-COMP-002":    {"values", "error", "An env[].fromComponent reference names a components[] entry, or an output of it, that does not exist.", "components[].name must match exactly; the output must be one the component's sidecar declares."},
-	"AF-COMP-003":    {"values", "warning", "A hand-written valueFrom.secretKeyRef or configMapKeyRef matches a real component's own output name.", "Use fromComponent: {name, output} instead of the derived Secret or ConfigMap name."},
-	"AF-SVC-001":     {"values", "warning", "An env value hand-writes another app's in-cluster Service URL (<svc>.<namespace>.svc[.cluster.local]), relying on the platform's namespace convention instead of letting the platform resolve it.", "Use fromService: {app, port} (scheme, type, env, service as needed); a platform service outside the <type>-<app>-<env> namespaces can stay a value."},
-	"AF-CLUSTER-001": {"values", "error", "devClusterName is set; it was removed (2026-10-16) and the chart compares no cluster names.", "Delete it; the platform sets clusterType and cluster from the cluster registry."},
-	"AF-ENV-001":     {"values", "error", "envName is a pipeline stage name (build, test, deploy, release), not an environment.", "Name the environment (dev, staging, prod, a PR number)."},
-	"AF-SECRET-001":  {"values", "error", "A literal in env or configMaps looks like a credential (an AWS key id, a GitHub or Slack token, an API key, a private key, a JWT).", "Secrets are references (valueFrom, fromComponent, secrets: from Infisical), never values."},
-	"AF-OWNER-001":   {"values", "error", "A release-owned key (release, releaseTracking, the deprecated rollout.image) in a human-owned file, or anything else in a release file (*.release.yaml, release.yaml).", "Leave release keys to the release pipeline's release file."},
-	"AF-XR-001":      {"xr", "error", "An XR request's apiVersion is not catalog.hangar.io/v1alpha1 (catalog.idp.io was renamed on 2026-10-01).", "Set apiVersion: catalog.hangar.io/v1alpha1."},
-	"AF-XR-002":      {"xr", "error", "An XR request names an unknown kind.", "Use a kind airframe.capabilities lists (the problem's hint names the closest one)."},
-	"AF-XR-003":      {"xr", "error", "An XR request has no metadata.name, is not a mapping, or the file holds no document.", "One XR per document, with apiVersion, kind, metadata.name and spec."},
-	"AF-XR-004":      {"xr", "warning", "An XR request sets no metadata.namespace.", "Fine under the xr-requests Application (it supplies app-<app>-cicd); set it if applied by hand."},
+// contractRules is the contract's rules map (rule id -> {title, description}), in file order; nil if the contract has none.
+func contractRules() *definitions.OMap {
+	r, _ := Contract().M["rules"].(*definitions.OMap)
+	return r
 }
 
 // PyError is an exception the Python tools raise for a malformed argument (a KeyError for an unknown section): the call is an
@@ -352,8 +320,10 @@ func Explain(rule any) (any, error) {
 		return nil, &PyError{"TypeError", "unhashable type"}
 	}
 	if s, ok := rule.(string); ok {
-		if r, ok := afRules[s]; ok {
-			return plMk("rule", s, "mode", r[0], "severity", r[1], "description", r[2], "hint", r[3], "source", "airframe tools/airframe-validate"), nil
+		if rules := contractRules(); rules != nil {
+			if r, ok := rules.M[s].(*definitions.OMap); ok {
+				return plMk("rule", s, "title", r.M["title"], "description", r.M["description"], "source", "airframe contract/airframe-contract.json"), nil
+			}
 		}
 	}
 	var found []any
@@ -392,7 +362,10 @@ func Explain(rule any) (any, error) {
 	if len(found) > 0 {
 		return plMk("rule", rule, "matches", found, "source", "airframe contract/airframe-contract.json"), nil
 	}
-	ids := plSortedCopy(afRuleIDs)
+	var ids []string
+	if rules := contractRules(); rules != nil {
+		ids = plSortedCopy(rules.Keys)
+	}
 	return Answer("AF-EXPLAIN-404", pyrepr.Value(rule)+" is not an AF-* rule, a condition reason or a knownFailures id Airframe declares",
 		"AF-* rules: "+strings.Join(ids, ", ")), nil
 }

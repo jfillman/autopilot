@@ -7,8 +7,7 @@ clearance.packs.hangar; Clearance's core does not know them. autopilot.gateway r
                 schemas/airframe-contract.json and drift-tested against airframe main
   validate      airframe's own tools/airframe-validate, run as a configured command or container on the proposed
                 content, parsed from its --format json (never reimplemented here)
-  explain       an AF-* rule id (AF_RULES: the bundle carries no rules yet, so the table is here, with a drift test
-                that it names exactly the ids airframe-validate can emit), a condition reason or a knownFailures id
+  explain       an AF-* rule id (the contract's `rules`: title and description per id), a condition reason or a knownFailures id
   plan          airframe_plan.plan, the AppSpec planner
   status        an app's or one environment's XR conditions: reason, hint, observedGeneration against generation
   describe      one environment: its XRs, the Argo CD Application syncing it, its Rollout
@@ -46,52 +45,6 @@ CONTRACT_PATH = Path(__file__).resolve().parents[2] / "schemas" / "airframe-cont
 CONTRACT = json.loads(CONTRACT_PATH.read_text())
 ARGO_NAMESPACE = "argocd-apps"              # glidepath-app templates/argocd/lower-envs.yaml
 TYPES = ("app", "infra")                    # glidepath-app.envNamespace: <type>-<app>-<env>
-
-# airframe-validate's rules (tools/airframe-validate, tools/deadend_rules.py, docs/admin/governance.md). The bundle
-# does not carry them; tests/test_airframe_tools.py fails when this table and the ids airframe-validate can emit
-# differ, so a new rule upstream is a failing test here, not a silent gap.
-AF_RULES: dict[str, dict[str, str]] = {
-    "AF-SCHEMA-001": {"mode": "values, xr", "severity": "error", "description": "An unknown key: the strict schema "
-                      "(values.schema.json, or the XRD with additionalProperties:false) has no such field.",
-                      "hint": "Fix the spelling (the problem's hint names the closest real key) or remove the key."},
-    "AF-SCHEMA-002": {"mode": "values, xr", "severity": "error", "description": "A wrong type or value for a field, "
-                      "or the file is not valid YAML.", "hint": "See the field's schema in values.schema.json (or the XRD)."},
-    "AF-RENDER-001": {"mode": "values", "severity": "error", "description": "helm template failed on the "
-                      "airframe-application chart with this file (a chart render guard, or values the chart rejects).",
-                      "hint": "Fix the value the message names, then validate again."},
-    "AF-COMP-001": {"mode": "values", "severity": "error", "description": "A components[] entry has an unknown component type.",
-                    "hint": "Use one of the component types airframe.capabilities lists under components."},
-    "AF-COMP-002": {"mode": "values", "severity": "error", "description": "An env[].fromComponent reference names a "
-                    "components[] entry, or an output of it, that does not exist.",
-                    "hint": "components[].name must match exactly; the output must be one the component's sidecar declares."},
-    "AF-COMP-003": {"mode": "values", "severity": "warning", "description": "A hand-written valueFrom.secretKeyRef or "
-                    "configMapKeyRef matches a real component's own output name.",
-                    "hint": "Use fromComponent: {name, output} instead of the derived Secret or ConfigMap name."},
-    "AF-SVC-001": {"mode": "values", "severity": "warning", "description": "An env value hand-writes another app's "
-                   "in-cluster Service URL (<svc>.<namespace>.svc[.cluster.local]), relying on the platform's namespace "
-                   "convention instead of letting the platform resolve it.",
-                   "hint": "Use fromService: {app, port} (scheme, type, env, service as needed); a platform service "
-                           "outside the <type>-<app>-<env> namespaces can stay a value."},
-    "AF-CLUSTER-001": {"mode": "values", "severity": "error", "description": "devClusterName is set; it was removed "
-                       "(2026-10-16) and the chart compares no cluster names.",
-                       "hint": "Delete it; the platform sets clusterType and cluster from the cluster registry."},
-    "AF-ENV-001": {"mode": "values", "severity": "error", "description": "envName is a pipeline stage name (build, test, "
-                   "deploy, release), not an environment.", "hint": "Name the environment (dev, staging, prod, a PR number)."},
-    "AF-SECRET-001": {"mode": "values", "severity": "error", "description": "A literal in env or configMaps looks like a "
-                      "credential (an AWS key id, a GitHub or Slack token, an API key, a private key, a JWT).",
-                      "hint": "Secrets are references (valueFrom, fromComponent, secrets: from Infisical), never values."},
-    "AF-OWNER-001": {"mode": "values", "severity": "error", "description": "A release-owned key (release, releaseTracking, "
-                     "the deprecated rollout.image) in a human-owned file, or anything else in a release file "
-                     "(*.release.yaml, release.yaml).", "hint": "Leave release keys to the release pipeline's release file."},
-    "AF-XR-001": {"mode": "xr", "severity": "error", "description": "An XR request's apiVersion is not catalog.hangar.io/v1alpha1 "
-                  "(catalog.idp.io was renamed on 2026-10-01).", "hint": "Set apiVersion: catalog.hangar.io/v1alpha1."},
-    "AF-XR-002": {"mode": "xr", "severity": "error", "description": "An XR request names an unknown kind.",
-                  "hint": "Use a kind airframe.capabilities lists (the problem's hint names the closest one)."},
-    "AF-XR-003": {"mode": "xr", "severity": "error", "description": "An XR request has no metadata.name, is not a mapping, "
-                  "or the file holds no document.", "hint": "One XR per document, with apiVersion, kind, metadata.name and spec."},
-    "AF-XR-004": {"mode": "xr", "severity": "warning", "description": "An XR request sets no metadata.namespace.",
-                  "hint": "Fine under the xr-requests Application (it supplies app-<app>-cicd); set it if applied by hand."},
-}
 
 # airframe-verify's catalog-wide Synced failures (tools/airframe-verify GENERIC_FAILURES), with each kind's own
 # knownFailures from the bundle tried first. tests/test_airframe_tools.py checks this against airframe-verify.
@@ -488,8 +441,9 @@ class AirframeTools:
                           for _, sc in sorted(every.items())]}
 
     def explain(self, rule: str) -> Any:
-        if rule in AF_RULES:
-            return {"rule": rule, **AF_RULES[rule], "source": "airframe tools/airframe-validate"}
+        rules = self.contract.get("rules") or {}
+        if rule in rules:
+            return {"rule": rule, **rules[rule], "source": "airframe contract/airframe-contract.json"}
         every = {**self.contract["components"], **self.contract.get("targets", {}), **self.contract.get("kinds", {})}
         found = []
         for sc in every.values():
@@ -507,7 +461,7 @@ class AirframeTools:
         if found:
             return {"rule": rule, "matches": found, "source": "airframe contract/airframe-contract.json"}
         return _answer("AF-EXPLAIN-404", f"{rule!r} is not an AF-* rule, a condition reason or a knownFailures id Airframe declares",
-                       "AF-* rules: " + ", ".join(sorted(AF_RULES)))
+                       "AF-* rules: " + ", ".join(sorted(self.contract.get("rules") or {})))
 
     # validator --------------------------------------------------------------------------------------------------
     def validate(self, documents: list[dict], app: str | None, mode: str = "values", render: bool = True) -> Any:
