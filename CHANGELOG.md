@@ -5,6 +5,11 @@ says what each gateway tag adds. The manager cuts the tags.
 
 ## Unreleased
 
+### Changed (CON-2: `airframe.explain` reads AF-* rules from Airframe's contract)
+- `schemas/airframe-contract.json` and its Go copy are Airframe v0.3.180 (`071f961`), which carries `rules` (rule id to `{title, description}`); `AIRFRAME_REF` in both workflows moves with it. The AppSpec schema and the sidecar helpers are unchanged at that commit.
+- `AF_RULES` (Python) and `afRules`/`afRuleIDs` (Go) are gone. `airframe.explain` for an AF-* id now answers `{rule, title, description, source}` with the contract's text, and `source` is `airframe contract/airframe-contract.json`. The `mode`, `severity` and `hint` keys it used to carry are gone (the contract does not carry them); `AF-EXPLAIN-404` lists the contract's ids. There is no setting that restores the old shape: pin the previous gateway tag.
+- The drift test is now `test_contract_carries_the_rules_explain_reads` (fails if the contract has no `rules` key); the check that the ids equal what `airframe-validate` can emit stays, against the contract's ids.
+
 ### Changed (Clearance moves from v0.63.0 to v0.64.0; the golden corpus comes from release assets)
 - The Clearance pin is now v0.64.0 in `CLEARANCE_REF` of `test.yaml` and `gateway-go-image.yaml`, the Python client wheel in `pyproject.toml` and `uv.lock`, and `github.com/jfillman/clearance` in `gateway/go.mod` and `go.sum` (with `pgx/v5` v5.13.0, `go.yaml.in/yaml/v3` v3.0.6, `golang.org/x/sync` v0.25.0 and `golang.org/x/sys` v0.50.0). No source change was needed for the new `Starting` type of the Go client.
 - Both workflows download `golden-corpus.jsonl`, `golden-subjects.jsonl` and `SHA256SUMS` from the pinned release and check them with `sha256sum -c`; the Clearance source checkout is gone. The Go replay and `tests/test_gateway_go.py` read the corpus from `CLEARANCE_CORPUS_DIR` (was `CLEARANCE_SRC`), and `tests/conftest.py` no longer builds a core from a checkout (`CLEARANCE_CORE_BIN` only). `tests/test_hangar_bundle.py::test_the_corpus_replays_identically_with_this_bundle` is removed: it ran Clearance's internal Go test package, which is not published; the corpus replay through the Go gateway and a core with Hangar's bundle (`TestCorpusReplaysThroughGateway`) remains.

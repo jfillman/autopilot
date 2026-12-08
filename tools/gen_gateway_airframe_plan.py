@@ -21,7 +21,7 @@ sys.path.insert(0, str(ROOT / "src"))
 
 import yaml  # noqa: E402
 from autopilot import airframe_plan  # noqa: E402
-from autopilot.airframe_tools import AF_RULES, CONTRACT, AirframeTools, MemoryKube, FakeValidator, GENERIC_FAILURES  # noqa: E402
+from autopilot.airframe_tools import CONTRACT, AirframeTools, MemoryKube, FakeValidator, GENERIC_FAILURES  # noqa: E402
 
 OUT = ROOT / "gateway" / "internal" / "airframe" / "testdata" / "plan.json"
 REG = {"dev": "kind-dev", "upper": ["kind-prod"], "tenants": "gitops-cluster-dev-tenants", "owner": "jfillman"}
@@ -278,7 +278,7 @@ def explain_cases():
     def add(name, rule):
         cs.append({"name": name, "tool": "explain", "args": {"rule": rule}, **result(lambda: t.explain(rule))})
 
-    for r in AF_RULES:
+    for r in CONTRACT["rules"]:
         add(f"rule {r}", r)
     every = {**CONTRACT["components"], **CONTRACT.get("targets", {}), **CONTRACT.get("kinds", {})}
     ids = []
