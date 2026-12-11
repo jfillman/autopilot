@@ -6,7 +6,7 @@ says what each gateway tag adds. The manager cuts the tags.
 ## Unreleased
 
 ### Changed (Airframe docs sync)
-- `schemas/appspec.schema.json`, `schemas/airframe-contract.json`, their Go copies and `src/autopilot/vendor/airframe_sidecars.py` are airframe `538c0fd`, which rewrites XRD descriptions, agent notes and docstrings to describe today's code. Text only: no field, type or rule changes. `AIRFRAME_REF` in both workflows moves with them.
+- `schemas/appspec.schema.json`, `schemas/airframe-contract.json`, their Go copies and `src/autopilot/vendor/airframe_sidecars.py`, `src/autopilot/vendor/agentrun_compose.py` and `schemas/agentrun.xrd.yaml` are airframe `538c0fd`, which rewrites XRD descriptions, agent notes and docstrings to describe today's code. Text only: no field, type or rule changes. `AIRFRAME_REF` in both workflows moves with them.
 
 ### Changed (CON-2: `airframe.explain` reads AF-* rules from Airframe's contract)
 - `schemas/airframe-contract.json` and its Go copy are Airframe v0.3.180 (`071f961`), which carries `rules` (rule id to `{title, description}`); `AIRFRAME_REF` in both workflows moves with it. The AppSpec schema and the sidecar helpers are unchanged at that commit.
