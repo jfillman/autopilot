@@ -161,7 +161,7 @@
           "kind": "ClusterSecretStore",
           "name": "platform-secret-store"
         },
-        "description": "Unused since the release-tracking hook Jobs and their relay-token ExternalSecret were removed (glidepath ADR-0021 phase 3b); kept so existing env files that set it still validate.",
+        "description": "Unused; kept so existing env files that set it still validate.",
         "type": "object"
       },
       "podDisruptionBudget": {
@@ -246,7 +246,7 @@
         "Rendered by function-dex (Python, functions/function-dex), not go-templating. Build and push per its README; it has unit tests in CI.",
         "Server mode runs dex as its image's own user, 1001:1001, with fsGroup 1001 so it can create /var/dex/dex.db on a root-owned block volume (EBS), a read-only root filesystem and an emptyDir /tmp (docker-entrypoint renders the config there). Changing the dex image tag means rechecking DEX_UID/DEX_GID in fn.py against the image's /etc/passwd.",
         "Server mode is one replica (sqlite on a ReadWriteOnce volume is single-writer; the XRD has no replicas field) with strategy Recreate, so a rollout stops the old pod before the new one starts and has a short outage. The default RollingUpdate deadlocks on EBS: the new pod cannot attach the volume the old pod still holds (FailedAttachVolume).",
-        "Attach mode adopts the secret the server already holds on already_exists and never prunes a live credentials Secret on a transient failure (review C1). It composes a Usage that blocks deleting the server while attachers exist.",
+        "Attach mode adopts the secret the server already holds on already_exists and never prunes a live credentials Secret on a transient failure. It composes a Usage that blocks deleting the server while attachers exist.",
         "Attach mode with spec.checkRide.namespace set (off by default) also composes a provider-kubernetes Object, {name}-check-ride-credentials, that keeps Secret dex-check-ride-credentials (keys DEX_TOKEN_URL, DEX_CLIENT_ID, DEX_CLIENT_SECRET) in that app CI namespace equal to {name}-oauth-credentials, for the check ride (docs/user/dex-check-ride-credentials.md). It is declared exactly when the credentials Secret is, and removed with the XR. The function publishes only to app-<app>-cicd with <app> from the platform-stamped hangar.io/app label (equality, never parsed from a namespace); anything else, or a second XR of the same app also setting checkRide (lowest namespace/name wins), publishes nothing and raises a Warning event."
       ],
       "conditions": [
@@ -393,7 +393,7 @@
     },
     "mongodb": {
       "agentNotes": [
-        "The operator merges the statefulSet override field by field (MCK pkg/util/merge), so a probe override only needs the fields it changes. kind-prod pins spec.mongoVersion to 7.0 for a kernel bug."
+        "The operator merges the statefulSet override field by field (MCK pkg/util/merge), so a probe override only needs the fields it changes. A cluster on Linux kernel 6.19 to 7.0.13 pins spec.mongoVersion to 7.0 (MongoDB 8.0 crashes there)."
       ],
       "conditions": [
         {
@@ -656,7 +656,7 @@
     },
     "rabbitmq": {
       "agentNotes": [
-        "Never end a Go-template comment with a right-trim marker right before apiVersion: v0.3.128 shipped a RabbitmqCluster with no apiVersion that way.",
+        "Never end a Go-template comment with a right-trim marker right before apiVersion: the trim glues apiVersion onto the comment line and the RabbitmqCluster renders without one.",
         "Attach mode composes a Usage that blocks deleting the broker while attachers exist. The topology operator's webhook fails closed: an outage shows as Synced=False with RabbitMQTopologyWebhookUnavailable."
       ],
       "conditions": [
@@ -1227,7 +1227,7 @@
         },
         {
           "createdBy": "composition",
-          "note": "The only service account a run pod may use (the cluster's admission policy for provider-kubernetes enforces it). No token is mounted; the pod gets projected tokens for the autopilot, clearance (the old gateway audience, kept one release) and model-proxy audiences only.",
+          "note": "The only service account a run pod may use (the cluster's admission policy for provider-kubernetes enforces it). No token is mounted; the pod gets projected tokens for the autopilot and model-proxy audiences only.",
           "object": {
             "kind": "ServiceAccount",
             "name": "run"
@@ -1316,12 +1316,12 @@
         {
           "reasons": [
             {
-              "meaning": "spec.cluster is in the cluster registry with a tenants repo; files are composed.",
+              "meaning": "spec.cluster's registry record is type upper with crossplaneReady true; files are composed.",
               "reason": "ClusterEligible",
               "status": "True"
             },
             {
-              "meaning": "spec.cluster is missing from the registry or not eligible; nothing is composed.",
+              "meaning": "spec.cluster is missing from the registry, is a dev cluster, or is not crossplaneReady; nothing is composed.",
               "reason": "ClusterNotEligible",
               "status": "False"
             }
@@ -1611,7 +1611,7 @@
               "status": "True"
             },
             {
-              "meaning": "The dev cluster is not in the cluster registry, not type dev, or not cicdReady yet; nothing is composed until it is.",
+              "meaning": "The dev cluster is not in the cluster registry, not type dev, or not cicdReady yet. The repos are still created; the SecretStore request and the CI/CD onboarding wait until it is.",
               "reason": "DevClusterNotReady",
               "status": "False"
             }
@@ -1754,7 +1754,7 @@
               "status": "True"
             },
             {
-              "meaning": "The dev cluster is not in the cluster registry, not type dev, or not cicdReady yet; nothing is composed until it is.",
+              "meaning": "The dev cluster is not in the cluster registry, not type dev, or not cicdReady yet. The gitops-infra repo is still created; the SecretStore request and the CI/CD onboarding wait until it is.",
               "reason": "DevClusterNotReady",
               "status": "False"
             }
@@ -2354,7 +2354,7 @@
               "status": "True"
             },
             {
-              "meaning": "The dev cluster is not in the cluster registry, not type dev, or not cicdReady yet; nothing is composed until it is.",
+              "meaning": "The dev cluster is not in the cluster registry, not type dev, or not cicdReady yet. The repos are still created; the SecretStore request and the CI/CD onboarding wait until it is.",
               "reason": "DevClusterNotReady",
               "status": "False"
             }
@@ -2622,7 +2622,7 @@
               "status": "True"
             },
             {
-              "meaning": "The dev cluster is not in the cluster registry, not type dev, or not cicdReady yet; nothing is composed until it is.",
+              "meaning": "The dev cluster is not in the cluster registry, not type dev, or not cicdReady yet. The repos are still created; the SecretStore request and the CI/CD onboarding wait until it is.",
               "reason": "DevClusterNotReady",
               "status": "False"
             }
@@ -2787,8 +2787,8 @@
     },
     "secretstore": {
       "agentNotes": [
-        "Credentials never pass through the function pipeline: provider-kubernetes Objects copy the reviewer token and the universal-auth client secret server-side (references.patchesFrom). Keep it that way (review C2).",
-        "Kubernetes auth on the Infisical-hosting cluster, universal auth elsewhere; the cluster registry decides, not the spec. Infisical's URL and org id come only from the registry (infisicalUrl, infisicalOrgId, rendered from clusters.yaml's top-level infisical: block, review C9); a record without them fails the render fatally, which leaves every composed object as it is. Never hard-code them in a template."
+        "Credentials never pass through the function pipeline: provider-kubernetes Objects copy the reviewer token and the universal-auth client secret server-side (references.patchesFrom). Keep it that way.",
+        "Kubernetes auth on the Infisical-hosting cluster, universal auth elsewhere; the cluster registry decides, not the spec. Infisical's URL and org id come only from the registry (infisicalUrl, infisicalOrgId, rendered from clusters.yaml's top-level infisical: block); a record without them fails the render fatally, which leaves every composed object as it is. Never hard-code them in a template."
       ],
       "conditions": [],
       "kind": "SecretStore",
@@ -2940,7 +2940,7 @@
               "status": "True"
             },
             {
-              "meaning": "The dev cluster is not in the cluster registry, not type dev, or not cicdReady yet; nothing is composed until it is.",
+              "meaning": "The dev cluster is not in the cluster registry, not type dev, or not cicdReady yet. The repos are still created; the SecretStore request and the CI/CD onboarding wait until it is.",
               "reason": "DevClusterNotReady",
               "status": "False"
             }
