@@ -7,7 +7,7 @@ env:
   # airframe's main is that minute. Bump both workflows together, re-vendor, and let the gates run on the PR.
   # glidepath: the contract the test core's Hangar bundle reads its cicd.yaml scope from (tests/test_cicd_scope.py:
   # contractsrv serves it as glidepath-api's GET /v1/contract).
-  AIRFRAME_REF: 071f961a2eb788b9d30e7679de89d678e2a04f29
+  AIRFRAME_REF: 538c0fdf19b9dfc9d3efd0bd288d875c8cb702f8
   GLIDEPATH_REF: 75af684aa52cb95bd0f606af81059f357a987924
   # The Clearance core the gateway is tested against: the release whose client pyproject.toml pins
   # (clearance-core-client @ the release wheel URL for that tag). Bump the two together.

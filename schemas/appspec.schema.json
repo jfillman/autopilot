@@ -1774,12 +1774,12 @@
                         },
                         "description": {
                           "type": "string",
-                          "description": "Free-text description - used as the gitops-infra-<name> repo's GitHub description. Optional; omitted renders a generic placeholder instead.",
+                          "description": "Free-text description, used as the <name> repo's GitHub description. Optional; omitted renders a generic placeholder instead.",
                           "minLength": 1
                         },
                         "visibility": {
                           "type": "string",
-                          "description": "GitHub visibility for the gitops-infra-<name> repo.",
+                          "description": "GitHub visibility for the <name> repo.",
                           "enum": [
                             "private",
                             "public"
@@ -2126,17 +2126,17 @@
                       "properties": {
                         "appName": {
                           "type": "string",
-                          "description": "Names the owning app XR this env belongs to - a NodeJSApplication, SpringBootApplication, PythonApplication, GoApplication or InfraService in this same namespace. Resolved live on every reconcile (a Crossplane extra-resources lookup, one per kind, in compositions/applicationenvironment/templates/ render-github-resources/00-app-kind-gate.yaml) and reported as the AppResolved condition: True once it names a real app, False/AppNotFound when it does not (a typo, or an env requested before its app exists - retried every reconcile, no edit needed once the app appears). It also drives a real protection.crossplane.io Usage this env's own Composition composes (spec.of = the resolved app, spec.by = this env) - blocks that app's deletion while this env still exists, closing the AppProject/Application deletion-ordering bug (idp/docs/service-catalog-design.md \u00a70). The Usage is rendered only once the name resolves (there is nothing to protect before), and kept as observed through a transient empty lookup so protection never flaps off. Unlike spec.cluster, an unresolved appName does not block the RepositoryFile writes: they target the app's gitops-<appName> repo and fail loudly on their own (visible via kubectl describe) if that repo doesn't exist either.",
+                          "description": "Names the owning app XR this env belongs to - a NodeJSApplication, SpringBootApplication, PythonApplication, GoApplication or InfraService in this same namespace. Resolved live on every reconcile (a Crossplane extra-resources lookup, one per kind, in compositions/applicationenvironment/templates/ render-github-resources/00-app-kind-gate.yaml) and reported as the AppResolved condition: True once it names a real app, False/AppNotFound when it does not (a typo, or an env requested before its app exists - retried every reconcile, no edit needed once the app appears). Once resolved, the Composition also composes a protection.crossplane.io Usage (spec.of = the resolved app) that blocks deleting that app while this env still exists, and keeps it through a transient empty lookup so protection never flaps off. Unlike spec.cluster, an unresolved appName does not block the RepositoryFile writes: they target the app's gitops repo and fail on their own (visible via kubectl describe) if that repo doesn't exist either.",
                           "minLength": 1
                         },
                         "cluster": {
                           "type": "string",
-                          "description": "Which upper-env cluster to deploy this env onto: its name in the cluster registry (e.g. \"example-prod\", an example). Checked live against the cluster registry (gitops-cluster-dev/00-bootstrap/cluster-registry/) via a Crossplane extra-resources lookup: must resolve to a ConfigMap with type: upper and crossplaneReady: \"true\", or the Composition creates nothing and reports ClusterReady: False rather than partially succeeding. A dev cluster is a structural rejection, not just an unlikely input - see this XRD's own header comment.",
+                          "description": "Which upper-env cluster to deploy this env onto: its name in the cluster registry (e.g. \"example-prod\", an example). Checked live against the registry's ConfigMap of that name in crossplane-system (Crossplane extra-resources lookup): it must have type: upper and crossplaneReady: \"true\", or the Composition creates nothing and reports ClusterReady: False rather than partially succeeding. A dev cluster is always refused: dev environments are not written to the app's gitops repo.",
                           "minLength": 1
                         },
                         "env": {
                           "type": "string",
-                          "description": "Which environment this is within the target cluster - \"staging\"/\"prod\", or any team-chosen name (e.g. \"qa\", \"perf\", \"demo-2\"). Previously a closed enum of exactly dev/staging/prod (2026-08-13); opened up 2026-08-15 once tracing every real consumer - this Composition's own template, the tenant-onboarding ApplicationSet, and the AppProject's own destinations wildcard (app-<appName>-*) - confirmed nothing branches on the specific value, it was always pure path/name interpolation, not encoded business logic. Constrained by pattern (not free-form) instead, since this value becomes a literal Kubernetes namespace-name segment (app-<appName>-<env>) and a git path segment (<cluster>/<env>/values.yaml, tenants/<appName>/<env>/identity.yaml) - a value Kubernetes' own namespace-name rule (DNS-1123 label) would reject should fail here, at XR admission with a clear message, not downstream as an ArgoCD sync failure or a malformed path. maxLength: 20 is a conservative budget so app-<appName>-<env> has room to stay under Kubernetes' 63-char namespace limit - does not by itself bound appName, though (NodeJSApplication's own XRD has no length limit on its name today - a pre-existing gap, not introduced here).",
+                          "description": "Which environment this is within the target cluster - \"staging\"/\"prod\", or any team-chosen name (e.g. \"qa\", \"perf\", \"demo-2\"). Nothing branches on the value: it becomes a namespace-name segment (app-<appName>-<env>) and a git path segment (<cluster>/<env>/values.yaml, tenants/<appName>/<env>/identity.yaml), so it must be a DNS-1123 label and is checked here, at admission, rather than failing later as an ArgoCD sync error or a malformed path. At most 20 characters; together with appName at most 58 (see the rule on spec), so the namespace stays under 63.",
                           "pattern": "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$",
                           "minLength": 1,
                           "maxLength": 20
@@ -2152,7 +2152,7 @@
                         },
                         "chart": {
                           "type": "object",
-                          "description": "The chart this environment renders, when it is not the cluster's default (glidepath ADR-0023): written into tenants/<appName>/<env>/identity.yaml's chart block, which the tenant-onboarding ApplicationSet reads, falling back to cluster-defaults.yaml for each field left out. Set by Glidepath's flight-chart-sync PR on this request file, from the app's cicd.yaml. Lives here, not as a direct edit of identity.yaml, because this Composition owns that file and its reconcile reverted the direct edit (2026-10-08, gate-api staging).",
+                          "description": "The chart this environment renders, when it is not the cluster's default (glidepath ADR-0023): written into tenants/<appName>/<env>/identity.yaml's chart block, which the tenant-onboarding ApplicationSet reads, falling back to cluster-defaults.yaml for each field left out. Set by Glidepath's flight-chart-sync PR on this request file, from the app's cicd.yaml. It lives here and not as an edit of identity.yaml because this Composition owns that file and would revert a direct edit.",
                           "properties": {
                             "repoURL": {
                               "type": "string",
@@ -2728,7 +2728,7 @@
                       "properties": {
                         "devCluster": {
                           "type": "string",
-                          "description": "Which dev cluster this app is onboarded onto: its name in the cluster registry (e.g. \"example-dev\", an example). An app is pinned to exactly one. Checked live against the cluster registry (gitops-cluster-dev/00-bootstrap/ cluster-registry/) via a Crossplane extra-resources lookup: must resolve to a ConfigMap with type: dev and cicdReady: \"true\", or the Composition creates nothing and reports DevClusterReady: False rather than partially succeeding - see this XRD's own header comment.",
+                          "description": "Which dev cluster this app is onboarded onto: its name in the cluster registry (e.g. \"example-dev\", an example). An app is pinned to exactly one. The Composition looks the name up in the cluster registry: the repos are created either way, but the SecretStore request and the CI/CD onboarding wait until the record says type: dev and cicdReady: \"true\" (DevClusterReady stays False until then).",
                           "minLength": 1
                         },
                         "description": {
@@ -3303,7 +3303,7 @@
                       "properties": {
                         "devCluster": {
                           "type": "string",
-                          "description": "Which dev cluster this app is onboarded onto: its name in the cluster registry (e.g. \"example-dev\", an example). An app is pinned to exactly one. Checked live against the cluster registry (gitops-cluster-dev/00-bootstrap/ cluster-registry/) via a Crossplane extra-resources lookup: must resolve to a ConfigMap with type: dev and cicdReady: \"true\", or the Composition creates nothing and reports DevClusterReady: False rather than partially succeeding - see this XRD's own header comment.",
+                          "description": "Which dev cluster this app is onboarded onto: its name in the cluster registry (e.g. \"example-dev\", an example). An app is pinned to exactly one. The Composition looks the name up in the cluster registry: the repos are created either way, but the SecretStore request and the CI/CD onboarding wait until the record says type: dev and cicdReady: \"true\" (DevClusterReady stays False until then).",
                           "minLength": 1
                         },
                         "description": {
@@ -3586,7 +3586,7 @@
                       "properties": {
                         "devCluster": {
                           "type": "string",
-                          "description": "Which dev cluster this app is onboarded onto: its name in the cluster registry (e.g. \"example-dev\", an example). An app is pinned to exactly one. Checked live against the cluster registry (gitops-cluster-dev/00-bootstrap/ cluster-registry/) via a Crossplane extra-resources lookup: must resolve to a ConfigMap with type: dev and cicdReady: \"true\", or the Composition creates nothing and reports DevClusterReady: False rather than partially succeeding - see this XRD's own header comment.",
+                          "description": "Which dev cluster this app is onboarded onto: its name in the cluster registry (e.g. \"example-dev\", an example). An app is pinned to exactly one. The Composition looks the name up in the cluster registry: the repos are created either way, but the SecretStore request and the CI/CD onboarding wait until the record says type: dev and cicdReady: \"true\" (DevClusterReady stays False until then).",
                           "minLength": 1
                         },
                         "description": {
@@ -3947,7 +3947,7 @@
                         "environmentSlug": {
                           "type": "string",
                           "default": "shared",
-                          "description": "\"shared\" (the default) creates the project, its \"shared\" environment, the identity and a ClusterSecretStore open to every app-<appRef.name>-* (or infra-<appRef.name>-*) namespace. Any other value adds that environment to the existing project and a ClusterSecretStore limited to the namespace app-<appRef.name>-<environmentSlug>, and creates no project."
+                          "description": "\"shared\" (the default) creates the project, its \"shared\" environment, the identity and a ClusterSecretStore open to every app-<appRef.name>-* (or infra-<appRef.name>-*) namespace. Any other value adds that environment to the existing project and a ClusterSecretStore limited to the namespace app-<appRef.name>-<environmentSlug> (or infra-<appRef.name>-<environmentSlug>), and creates no project."
                         }
                       },
                       "additionalProperties": false
@@ -4061,7 +4061,7 @@
                       "properties": {
                         "devCluster": {
                           "type": "string",
-                          "description": "Which dev cluster this app is onboarded onto: its name in the cluster registry (e.g. \"example-dev\", an example). An app is pinned to exactly one. Checked live against the cluster registry (gitops-cluster-dev/00-bootstrap/ cluster-registry/) via a Crossplane extra-resources lookup: must resolve to a ConfigMap with type: dev and cicdReady: \"true\", or the Composition creates nothing and reports DevClusterReady: False rather than partially succeeding - see this XRD's own header comment.",
+                          "description": "Which dev cluster this app is onboarded onto: its name in the cluster registry (e.g. \"example-dev\", an example). An app is pinned to exactly one. The Composition looks the name up in the cluster registry: the repos are created either way, but the SecretStore request and the CI/CD onboarding wait until the record says type: dev and cicdReady: \"true\" (DevClusterReady stays False until then).",
                           "minLength": 1
                         },
                         "description": {
@@ -4181,12 +4181,12 @@
                       "properties": {
                         "appName": {
                           "type": "string",
-                          "description": "The owning app's name (NodeJSApplication/SpringBootApplication's own $xrName). This XR is a distinct composed resource with its own metadata.name, so unlike its parent, appName can't be inferred from metadata.name and must be passed explicitly - it's what tenants/<appName>/identity.yaml is keyed on.",
+                          "description": "The owning app's name. tenants/<appName>/identity.yaml is keyed on it, and it can't be taken from metadata.name, which is <appName>-tektoncicd.",
                           "minLength": 1
                         },
                         "type": {
                           "type": "string",
-                          "description": "platformIdentity.type in the rendered identity.yaml - naming- conventions.md's real app|infra distinction, read by BOTH consuming ApplicationSets (platform-cicd's own <type>-<appName>-cicd namespace convention already keys off this exact field, glidepath-control-plane/templates/argocd/ tenant-onboarding-applicationset.yaml). Added for InfraService (service-catalog-design.md Item 7's missing Bootstrap XRD) - a standalone shared component (Redis, Postgres, ...) has no source code to build, so it onboards with type: infra and registerPipelinesAsCode: false rather than the CI/CD pipeline machinery every type: app tenant gets. Every existing caller (NodeJSApplication/SpringBootApplication/GoApplication/ PythonApplication) omits this field and keeps today's hardcoded \"app\" behavior via the default - zero behavior change for any already-onboarded app.",
+                          "description": "platformIdentity.type in identity.yaml: app for an app stack, infra for an InfraService. Glidepath names the CI namespace <type>-<appName>-cicd from it.",
                           "enum": [
                             "app",
                             "infra"
@@ -4195,7 +4195,7 @@
                         },
                         "registerPipelinesAsCode": {
                           "type": "boolean",
-                          "description": "platformIdentity.registerPipelinesAsCode in the rendered identity.yaml - an existing, already-designed-for glidepath-app chart override (charts/glidepath-app/templates/ pipelines-as-code/repository.yaml and hooks/ onboarding-resync-bootstrap.yaml are both already gated on this exact value, \"overridable per-app to deregister a repo\" per that chart's own header) - not new chart behavior, just the first XRD-level caller to actually set it to false. An InfraService's appRepoUrl has no real source to register PaC against or bootstrap a resync hook for.",
+                          "description": "platformIdentity.registerPipelinesAsCode in identity.yaml. False skips the Pipelines-as-Code Repository and the onboarding resync, for a repo with no source to build, such as an InfraService.",
                           "default": true
                         },
                         "runtime": {
@@ -4210,22 +4210,22 @@
                         },
                         "gitopsRepoUrl": {
                           "type": "string",
-                          "description": "Full URL of the app's gitops-<appName> repo, computed by the parent XR the same way its own gitops-repo.yaml template does. Passed in rather than recomputed here so this XRD stays agnostic to repo-naming convention. Omit it for a service that has no gitops repo (a LambdaFunction or AzureFunction deploys straight to its cloud, with no release stage): the identity file then carries an empty value and Glidepath skips gitops delivery and registration.",
+                          "description": "Full URL of the app's gitops-<appName> repo, built by the parent XR. Omit it for a service with no gitops repo (a LambdaFunction or AzureFunction deploys straight to its cloud): identity.yaml then carries an empty value and Glidepath skips gitops delivery and registration.",
                           "minLength": 1
                         },
                         "appRepoUrl": {
                           "type": "string",
-                          "description": "Full URL of the app's src repo, computed by the parent XR the same way its own src-repo.yaml template does. Passed in rather than recomputed here so this XRD stays agnostic to repo-naming convention.",
+                          "description": "Full URL of the app's source repo, built by the parent XR. Glidepath reads cicd.yaml from it, so it is always a real repo.",
                           "minLength": 1
                         },
                         "devCluster": {
                           "type": "string",
-                          "description": "Which dev cluster this app onboards onto - passed straight through from the parent XR's own spec.devCluster. Checked live against the cluster registry (gitops-cluster-dev/00-bootstrap/ cluster-registry/) via a Crossplane extra-resources lookup: must resolve to a ConfigMap with type: dev and cicdReady: \"true\", or this Composition renders nothing and reports DevClusterReady: False rather than partially succeeding - see compositions/tektoncicd/templates/ 00-devcluster-gate.yaml.",
+                          "description": "The dev cluster this app onboards onto, from the parent XR's spec.devCluster. Its cluster-registry record must have type dev and cicdReady \"true\"; until it does, nothing is composed and DevClusterReady is False. The record also supplies the tenants repo and the GitHub owner.",
                           "minLength": 1
                         },
                         "extraGitopsRepos": {
                           "type": "array",
-                          "description": "Full URLs of extra gitops repos (beyond gitops-<appName>) this app's CI needs write access to - platform-cicd's gitops-image-bump stage for an app whose deploy target isn't its own gitops-<appName> repo (e.g. a hand-deployed singleton writing into a shared gitops-cluster-* repo). Rendered into identity.yaml's platformIdentity.extraGitopsRepos (see platform-cicd-app's repository.yaml) as an extra Repository CR grant - deliberately a declared XR spec field, not a hand-edited identity.yaml, since this resource's managementPolicies (Create/Update) reconcile that file back to exactly what this Composition renders on every drift.",
+                          "description": "Full URLs of extra gitops repos (beyond gitops-<appName>) this app's CI may write to, such as a shared gitops-cluster-* repo. Rendered into identity.yaml's platformIdentity.extraGitopsRepos. Set it here, not by editing identity.yaml: the composition rewrites that file on every drift.",
                           "items": {
                             "type": "string",
                             "description": "A full gitops repo URL, e.g. https://github.com/example-org/gitops-cluster-dev (an example)."
