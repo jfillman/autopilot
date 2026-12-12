@@ -5,6 +5,11 @@ says what each gateway tag adds. The manager cuts the tags.
 
 ## Unreleased
 
+### Added (SEC-9: `CLEARANCE_CA_FILE`, a named CA for the Clearance URLs; minor release)
+- New optional setting `CLEARANCE_CA_FILE` (Go `serve` and `api`, Python `serve`): a PEM file of extra CA certificates, added to the system roots (never replacing them), that every client of `CLEARANCE_CORE_URL` and `CLEARANCE_API_URL` trusts, so Clearance can be served over https with a certificate from a private CA. It follows `AUTOPILOT_JWKS_CA_FILE`: a missing, unreadable or certificate-free file is a configuration error at start; **unset (the value that restores the old behaviour) changes nothing**.
+- Go `serve`: both core clients (the decisions' and the definition set's) take it through the Clearance client's `CAFile` option at the pinned version (no copy or fork of the client), and the clearance-api reader behind Preflight scoring uses the client's `NewHTTPClient`. Go `api` calls neither URL (it names `CLEARANCE_API_URL` in `/v1/contract`), so it only checks the file at start. Python `serve` builds an `ssl` context (system roots plus the file) for its core client; the Python read API calls neither URL.
+- Tests: `gateway/cmd/autopilot-gateway/clearanceca_test.go` (`TestClearanceCAFileCoreAndAPI`, `TestClearanceCAFileKeepsTheSystemRoots` (Linux), `TestClearanceCAFileStartupErrors`, `TestClearanceCAFileUnsetChangesNothing`), `tests/test_clearance_ca_file.py`. `gateway/envtable.json` and `docs/admin/go-gateway-env.md` list the variable.
+
 ### Changed (CON-2: `airframe.explain` reads AF-* rules from Airframe's contract)
 - `schemas/airframe-contract.json` and its Go copy are Airframe v0.3.180 (`071f961`), which carries `rules` (rule id to `{title, description}`); `AIRFRAME_REF` in both workflows moves with it. The AppSpec schema and the sidecar helpers are unchanged at that commit.
 - `AF_RULES` (Python) and `afRules`/`afRuleIDs` (Go) are gone. `airframe.explain` for an AF-* id now answers `{rule, title, description, source}` with the contract's text, and `source` is `airframe contract/airframe-contract.json`. The `mode`, `severity` and `hint` keys it used to carry are gone (the contract does not carry them); `AF-EXPLAIN-404` lists the contract's ids. There is no setting that restores the old shape: pin the previous gateway tag.

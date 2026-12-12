@@ -1693,6 +1693,12 @@ token is logged):
   addition to the system roots, for an issuer inside the cluster that serves https with a certificate from the
   cluster's own CA (the https URL then needs no `AUTOPILOT_JWKS_ALLOW_HTTP`). It adds to the system pool for the key-set
   client only; an unreadable file or one with no certificate refuses to start.
+- `CLEARANCE_CA_FILE` (default unset; both gateways) names a PEM file of CA certificates, added to the system roots and never
+  replacing them, that the calls to `CLEARANCE_CORE_URL` and `CLEARANCE_API_URL` trust: a Clearance served over https with a
+  certificate from a private CA. In the Go `serve` it applies to both core clients (decisions, definitions) and to the
+  clearance-api reader that Preflight scoring uses; the Go `api` makes no call to Clearance, so it only checks the file at
+  start; the Python `serve` applies it to its core client (it calls no other Clearance URL). A missing, unreadable or
+  certificate-free file refuses to start. Unset, the system roots only, as before.
 - An unknown `kid` refetches the key set at most once a minute after a successful fetch, however many requests ask, and at
   most once every 5 seconds after a failed one, so a blip at the issuer does not lock sign-in out for a minute. The fetch
   runs detached from the request that triggered it (a caller that names an unknown `kid` and hangs up cannot cancel it);

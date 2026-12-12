@@ -38,6 +38,13 @@
    "note": "Seconds per attempt, 0.05 to 30."
   },
   {
+   "name": "CLEARANCE_CA_FILE",
+   "python": "serve",
+   "go": "serve,api",
+   "class": "same",
+   "note": "Optional PEM file of extra CA certificates, added to the system roots (never replacing them), that every client of CLEARANCE_CORE_URL and CLEARANCE_API_URL trusts: a Clearance served over https with a certificate from a private CA. A missing, unreadable or certificate-free file refuses to start. Unset: the system roots only. Python's serve reads it for the core client (it calls no other Clearance URL); Go's serve applies it to the core clients and the clearance-api reader; api checks the file at start and makes no call to Clearance."
+  },
+  {
    "name": "CLEARANCE_API_URL",
    "python": "api",
    "go": "serve,api",
