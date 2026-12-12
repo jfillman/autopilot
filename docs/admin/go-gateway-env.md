@@ -12,13 +12,13 @@ Columns: **Python** and **Go** are the processes that read it (`serve` the gatew
 
 | Class | Variables |
 |---|---|
-| Same name, same meaning (Go may be stricter: see the note) | 69 |
+| Same name, same meaning (Go may be stricter: see the note) | 70 |
 | New in Go (the Python gateway has no such setting) | 28 |
 | Refused at start by both gateways | 12 |
 | Renamed AUTOPILOT_* at R-10a; the old name is refused by both | 13 |
 | Not carried: Python reads it, Go does not | 2 |
 | Set on the pod and read by no process | 2 |
-| Total | 126 |
+| Total | 127 |
 
 ## Same name, same meaning (Go may be stricter: see the note)
 
@@ -54,6 +54,7 @@ Columns: **Python** and **Go** are the processes that read it (`serve` the gatew
 | `BACKSTAGE_URL` | serve,api | serve,api | serve,api | Go needs https unless BACKSTAGE_ALLOW_HTTP=1. |
 | `BROKER_URL` | serve | serve | - | Python's default names a lab Service; Go has no default and needs https unless BROKER_ALLOW_HTTP=1. |
 | `CLEARANCE_API_URL` | api | serve,api | api | Named in /v1/contract. Go's serve also reads it (optional, Go-only): a Preflight score reads the paths a run's writes touched from clearance-api's outcome records with the caller's bearer token, and is refused (503) while it is unset. serve needs https unless CLEARANCE_API_ALLOW_HTTP=1; api only names it in /v1/contract and sends no token, so it keeps accepting http. |
+| `CLEARANCE_CA_FILE` | serve | serve,api | - | Optional PEM file of extra CA certificates, added to the system roots (never replacing them), that every client of CLEARANCE_CORE_URL and CLEARANCE_API_URL trusts: a Clearance served over https with a certificate from a private CA. A missing, unreadable or certificate-free file refuses to start. Unset: the system roots only. Python's serve reads it for the core client (it calls no other Clearance URL); Go's serve applies it to the core clients and the clearance-api reader; api checks the file at start and makes no call to Clearance. |
 | `CLEARANCE_CORE_TIMEOUT` | serve | serve | - | Seconds per attempt, 0.05 to 30. |
 | `CLEARANCE_CORE_TOKEN_FILE` | serve | serve | - | Default /var/run/secrets/tokens/clearance. |
 | `CLEARANCE_CORE_URL` | serve | serve | serve | Plain http is accepted for the core (it is a Service on the cluster network). |

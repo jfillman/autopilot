@@ -33,6 +33,7 @@ type apiConfig struct {
 	delegates                 []string
 	agentsDir, runtimeCatalog string
 	gatewayURL, clearanceURL  string
+	clearanceCAFile           string // CLEARANCE_CA_FILE: checked at start; the read API makes no call to Clearance, it names the URL
 	runtimeImages             []string
 	backstageURL, tokenFile   string
 	audience                  string
@@ -129,6 +130,10 @@ func apiConfigFromEnv(env func(string) string) (*apiConfig, error) {
 	c.agentsDir = getenv(env, "AUTOPILOT_AGENTS_DIR", "/app/agents")
 	c.runtimeCatalog = filepath.Join(filepath.Dir(filepath.Clean(c.agentsDir)), "runtime", "catalog.yaml")
 	c.gatewayURL, c.clearanceURL = env("AUTOPILOT_GATEWAY_URL"), env("CLEARANCE_API_URL")
+	c.clearanceCAFile = env("CLEARANCE_CA_FILE")
+	if err = checkClearanceCA(c.clearanceCAFile); err != nil {
+		return nil, err
+	}
 	c.runtimeImages = list(env("RUNTIME_IMAGES_EXTRA"))
 	c.audience = getenv(env, "AUTOPILOT_AUDIENCE", "clearance")
 	for _, a := range strings.Split(getenv(env, "AUTOPILOT_RUN_AUDIENCES", "autopilot"), ",") {

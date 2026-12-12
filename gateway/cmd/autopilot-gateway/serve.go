@@ -41,7 +41,8 @@ type config struct {
 	coreURL, coreTokenFile string
 	// clearanceAPIURL is clearance-api (CLEARANCE_API_URL, optional): where a Preflight score reads the paths a run's writes touched.
 	clearanceAPIURL         string
-	clearanceAPIAllowHTTP   bool // CLEARANCE_API_ALLOW_HTTP (Go only, default off): the URL may be plain http
+	clearanceAPIAllowHTTP   bool   // CLEARANCE_API_ALLOW_HTTP (Go only, default off): the URL may be plain http
+	clearanceCAFile         string // CLEARANCE_CA_FILE (optional): extra CA certificates (PEM) the calls to the core and clearance-api trust
 	dsn                     string
 	agentsDir               string
 	audience, modelAudience string
@@ -228,6 +229,10 @@ func configFromEnv(env func(string) string) (*config, error) {
 			return nil, configError("CLEARANCE_API_URL must be an https URL: the caller's bearer token is sent to it (a plain http URL needs CLEARANCE_API_ALLOW_HTTP=1)")
 		}
 	}
+	c.clearanceCAFile = env("CLEARANCE_CA_FILE")
+	if err = checkClearanceCA(c.clearanceCAFile); err != nil {
+		return nil, err
+	}
 	port, err := number(env, "PORT", 8080)
 	if err != nil {
 		return nil, err
@@ -405,7 +410,7 @@ func serve(_ []string) int {
 		log.Error("sessions: " + err.Error())
 		return 1
 	}
-	cl, err := client.New(core.ClientOptions(cfg.coreURL, client.FileToken(cfg.coreTokenFile), cfg.coreTimeout))
+	cl, err := client.New(coreOptions(cfg, false))
 	if err != nil {
 		log.Error("clearance client: " + err.Error())
 		return 2
@@ -473,7 +478,7 @@ func serve(_ []string) int {
 		return 2
 	}
 	gw = g
-	dcl, err := client.New(core.DefinitionsClientOptions(cfg.coreURL, client.FileToken(cfg.coreTokenFile)))
+	dcl, err := client.New(coreOptions(cfg, true))
 	if err != nil {
 		log.Error("clearance client: " + err.Error())
 		return 2
@@ -518,7 +523,10 @@ func serve(_ []string) int {
 		if cfg.clearanceAPIAllowHTTP && strings.HasPrefix(cfg.clearanceAPIURL, "http://") {
 			log.Warn("Preflight reads Clearance over plain http (CLEARANCE_API_ALLOW_HTTP): the caller's bearer token crosses the network unencrypted")
 		}
-		g.Effects = &core.OutcomeReader{BaseURL: cfg.clearanceAPIURL, Header: mcpserver.OnBehalfOfHeader}
+		if g.Effects, err = outcomeReader(cfg, mcpserver.OnBehalfOfHeader); err != nil {
+			log.Error("clearance api client: " + err.Error())
+			return 2
+		}
 	} else {
 		log.Warn("CLEARANCE_API_URL is not set: Preflight scores are refused, because the paths a run touched cannot be read from Clearance")
 	}

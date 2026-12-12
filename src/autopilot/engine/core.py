@@ -41,6 +41,7 @@ import hashlib
 import json
 import logging
 import re
+import ssl
 import threading
 from dataclasses import dataclass, field
 from datetime import datetime, timezone
@@ -357,9 +358,20 @@ def _pin_source(source: Any) -> dict[str, Any]:
     return {k: v for k, v in source.view().items() if k not in ("kind", "pin")}
 
 
-def client_from_env(url: str, token_file: str | None, *, timeout: float | None = None) -> CoreClient:
-    """The core's client with the outage policy: DECISION_TIMEOUT per attempt (or `timeout`), one retry, breaker at 5."""
+def ssl_context_with(ca_file: str) -> ssl.SSLContext:
+    """The system roots plus the CA certificates in `ca_file` (CLEARANCE_CA_FILE), added, never replacing them. A file that is missing,
+    unreadable or holds no certificate raises OSError or ssl.SSLError."""
+    ctx = ssl.create_default_context()
+    ctx.load_verify_locations(cafile=ca_file)
+    return ctx
+
+
+def client_from_env(url: str, token_file: str | None, *, timeout: float | None = None, ca_file: str | None = None) -> CoreClient:
+    """The core's client with the outage policy: DECISION_TIMEOUT per attempt (or `timeout`), one retry, breaker at 5. `ca_file`
+    (CLEARANCE_CA_FILE): extra CA certificates trusted besides the system roots; None or "" changes nothing."""
     kw: dict[str, Any] = {"provider": PROVIDER, "timeout": DECISION_TIMEOUT if timeout is None else timeout, "retries": 1}
+    if ca_file:
+        kw["ssl_context"] = ssl_context_with(ca_file)
     if token_file:
         kw["token_file"] = token_file
     return CoreClient(url, **kw)
@@ -376,4 +388,4 @@ def local_core() -> Core:
 
 
 __all__ = ["AuthError", "Core", "CoreUnreachable", "DECISION_TIMEOUT", "DEFINITIONS_TIMEOUT", "Denied", "OUTAGE_RULE", "PROVIDER", "REFUSED_RULE", "Verdict",
-           "args_digest", "canonical", "client_from_env", "iso", "local_core", "outage_verdict", "rfc3339", "sha256_hex"]
+           "args_digest", "canonical", "client_from_env", "iso", "local_core", "outage_verdict", "rfc3339", "sha256_hex", "ssl_context_with"]

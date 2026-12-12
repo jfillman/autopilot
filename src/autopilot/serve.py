@@ -31,6 +31,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import ssl
 import threading
 
 import yaml
@@ -43,7 +44,7 @@ from .engine import profile
 from .preflight import PreflightLedger, load_cases
 from .engine.auth import (JWKS, CachingAuthenticator, ForeignWorkloadAuthenticator, OIDCAuthenticator,
                           RoutingAuthenticator, WorkloadAuthenticator)
-from .engine.core import DECISION_TIMEOUT, DEFINITIONS_TIMEOUT, PROVIDER, Core, client_from_env
+from .engine.core import DECISION_TIMEOUT, DEFINITIONS_TIMEOUT, PROVIDER, Core, client_from_env, ssl_context_with
 from .engine.definitions import Definitions, MemoryDefinitions
 from .engine.outbox import MemoryOutbox
 from .engine.backends import Handler
@@ -145,6 +146,8 @@ class Config:
     # The Clearance core: its URL, the gateway's token for it, and the outage switch (engine/core.py).
     core_url: str = ""
     core_token_file: Path = Path(CORE_TOKEN_FILE)
+    # CLEARANCE_CA_FILE (optional): PEM file of extra CA certificates, added to the system roots, that the core client trusts.
+    core_ca_file: str = ""
     outage_allow_reads: bool = False
     # Seconds per attempt on the decision path (CLEARANCE_CORE_TIMEOUT): a slow ledger write (306 ms seen live) must
     # not cancel the request.
@@ -249,6 +252,12 @@ def config_from_env(env: Mapping[str, str] | None = None) -> Config:
         raise ConfigError("CLEARANCE_CORE_URL is required: the Clearance core decides every call")
     if not core_url.startswith(("http://", "https://")):
         raise ConfigError("CLEARANCE_CORE_URL is an http(s) URL")
+    core_ca_file = get("CLEARANCE_CA_FILE") or ""
+    if core_ca_file:
+        try:
+            ssl_context_with(core_ca_file)
+        except (OSError, ssl.SSLError) as e:
+            raise ConfigError(f"CLEARANCE_CA_FILE: {core_ca_file} is not a usable PEM file of CA certificates: {e}") from e
     port = _number(env, "PORT", 8080, int)
     if port > 65535:
         raise ConfigError("PORT must be at most 65535")
@@ -356,7 +365,7 @@ def config_from_env(env: Mapping[str, str] | None = None) -> Config:
         model_audience=get("MODEL_TOKEN_AUDIENCE", "model-proxy"), events_enabled=events,
         # Interval triggers (scheduler.py): scheduled agents start at the start of each interval, UTC-aligned.
         schedules_enabled=_flag(env, "SCHEDULES_ENABLED", False),
-        core_url=core_url, core_token_file=Path(get("CLEARANCE_CORE_TOKEN_FILE", CORE_TOKEN_FILE)),
+        core_url=core_url, core_ca_file=core_ca_file, core_token_file=Path(get("CLEARANCE_CORE_TOKEN_FILE", CORE_TOKEN_FILE)),
         outage_allow_reads=_flag(env, "GATEWAY_OUTAGE_ALLOW_READS", False), core_timeout=core_timeout, oidc_allowed=allowed,
         tower_cluster=tower_cluster if tower_issuer else None, tower_issuer=tower_issuer,
         tower_jwks_url=get("TOWER_JWKS_URL", f"{tower_issuer}/jwks.json" if tower_issuer else None),
@@ -536,8 +545,8 @@ def build_core(cfg: Config, outbox) -> Core:
     """The core's client with the outage policy's defaults, the outbox, and the outage switch; and a second client
     for the definition set's publish (PUT /v1/definitions, DEFINITIONS_TIMEOUT), so its longer deadline and its
     breaker are its own."""
-    return Core(client_from_env(cfg.core_url, str(cfg.core_token_file), timeout=cfg.core_timeout), outbox, allow_reads=cfg.outage_allow_reads,
-                definitions_client=client_from_env(cfg.core_url, str(cfg.core_token_file), timeout=DEFINITIONS_TIMEOUT),
+    return Core(client_from_env(cfg.core_url, str(cfg.core_token_file), timeout=cfg.core_timeout, ca_file=cfg.core_ca_file), outbox, allow_reads=cfg.outage_allow_reads,
+                definitions_client=client_from_env(cfg.core_url, str(cfg.core_token_file), timeout=DEFINITIONS_TIMEOUT, ca_file=cfg.core_ca_file),
                 bundled_version=gateway_version())
 
 
