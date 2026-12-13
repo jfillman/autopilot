@@ -23,8 +23,15 @@ This adds a `Signed-off-by: Your Name <you@example.com>` trailer to the commit m
 Use a real name and an address you control.
 
 A check named `dco` runs on every pull request and fails if a commit you authored has no
-sign-off. To add it to every commit on your branch, run `git rebase --signoff origin/main`
-and push with `--force-with-lease`. Merge commits that GitHub creates (merging a pull
+sign-off. To fix it:
+
+- If only the last commit lacks it: `git commit --amend --no-edit --signoff`.
+- If the branch has no merge commits: `git rebase --signoff origin/main`.
+- If the branch has merge commits you made, do not rebase it: a rebase drops merge
+  commits, and with them any conflict resolution they hold. Rebuild the branch from
+  `main` with signed-off commits, and check the result before you push.
+
+Then push with `--force-with-lease`. Merge commits that GitHub creates (merging a pull
 request, or updating its branch) and commits made by bot accounts are exempt. A merge you
 make yourself is checked like any other commit: use `git merge --signoff`.
 

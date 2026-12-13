@@ -49,9 +49,11 @@ jobs:
           if missing:
               print(f"{len(missing)} of {checked} authored commits have no Signed-off-by trailer:")
               print("\n".join(missing))
-              print("\nAdd it to every commit on the branch and push again, for example:")
-              print("  git rebase --signoff origin/main && git push --force-with-lease")
-              print("See CONTRIBUTING.md, 'Developer Certificate of Origin'.")
+              print("\nTo fix, see CONTRIBUTING.md, 'Developer Certificate of Origin'. In short:")
+              print("  only the last commit:      git commit --amend --no-edit --signoff")
+              print("  no merge commits on branch: git rebase --signoff origin/main")
+              print("then push with --force-with-lease. A rebase drops merge commits and any conflict")
+              print("resolution in them, so a branch with your own merges is rebuilt by hand instead.")
               sys.exit(1)
           print(f"All {checked} authored commits are signed off.")
           PY
