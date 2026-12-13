@@ -12,7 +12,7 @@ No separate contributor license agreement is required.
 
 ## Developer Certificate of Origin
 
-Every commit must be signed off to certify that you have the right to submit the work under
+Every commit you author must be signed off to certify that you have the right to submit the work under
 the project's license, per the [Developer Certificate of Origin 1.1](https://developercertificate.org/):
 
 ```
@@ -20,8 +20,20 @@ git commit -s
 ```
 
 This adds a `Signed-off-by: Your Name <you@example.com>` trailer to the commit message.
-Use a real name and an address you control. Pull requests with unsigned commits will be
-asked to add the sign-off before review.
+Use a real name and an address you control.
+
+A check named `dco` runs on every pull request and fails if a commit you authored has no
+sign-off. To fix it:
+
+- If only the last commit lacks it: `git commit --amend --no-edit --signoff`.
+- If the branch has no merge commits: `git rebase --signoff origin/main`.
+- If the branch has merge commits you made, do not rebase it: a rebase drops merge
+  commits, and with them any conflict resolution they hold. Rebuild the branch from
+  `main` with signed-off commits, and check the result before you push.
+
+Then push with `--force-with-lease`. Merge commits that GitHub creates (merging a pull
+request, or updating its branch) and commits made by bot accounts are exempt. A merge you
+make yourself is checked like any other commit: use `git merge --signoff`.
 
 ## Third-party code
 
