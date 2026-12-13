@@ -1,6 +1,6 @@
 # Developer Certificate of Origin: every commit you author on a pull request carries a Signed-off-by trailer
 # (CONTRIBUTING.md). Merge commits GitHub creates (merging, "Update branch": committer web-flow, signature verified) and
-# commits by bot accounts are exempt. A merge you make yourself is checked like any other commit.
+# commits by bot accounts that GitHub made and signed (committer web-flow, signature verified) are exempt. A merge you make yourself is checked like any other commit.
 # Reads the pull request's commits through the API, so it needs no checkout and no third-party action.
 name: DCO
 
@@ -40,8 +40,8 @@ jobs:
               if len(c.get("parents") or []) > 1 and by_github:
                   continue  # a merge commit GitHub made
               login = (c.get("author") or {}).get("login") or ""
-              if login.endswith("[bot]"):
-                  continue  # automation
+              if login.endswith("[bot]") and by_github:
+                  continue  # a bot's commit that GitHub made and signed (an author email alone can be borrowed)
               checked += 1
               msg = c["commit"]["message"]
               if not trailer.search(msg):
