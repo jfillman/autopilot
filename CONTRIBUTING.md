@@ -25,7 +25,8 @@ Use a real name and an address you control.
 A check named `dco` runs on every pull request and fails if a commit you authored has no
 sign-off. To add it to every commit on your branch, run `git rebase --signoff origin/main`
 and push with `--force-with-lease`. Merge commits that GitHub creates (merging a pull
-request, or updating its branch) and commits made by bot accounts are exempt.
+request, or updating its branch) and commits made by bot accounts are exempt. A merge you
+make yourself is checked like any other commit: use `git merge --signoff`.
 
 ## Third-party code
 

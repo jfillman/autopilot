@@ -1,5 +1,6 @@
 # Developer Certificate of Origin: every commit you author on a pull request carries a Signed-off-by trailer
-# (CONTRIBUTING.md). Merge commits GitHub creates (merging, "Update branch") and commits by bot accounts are exempt.
+# (CONTRIBUTING.md). Merge commits GitHub creates (merging, "Update branch": committer web-flow, signature verified) and
+# commits by bot accounts are exempt. A merge you make yourself is checked like any other commit.
 # Reads the pull request's commits through the API, so it needs no checkout and no third-party action.
 name: DCO
 
@@ -20,16 +21,24 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
+          TOTAL: ${{ github.event.pull_request.commits }}
         run: |
           gh api --paginate "repos/${REPO}/pulls/${PR}/commits" --jq '.[]' > commits.jsonl
           python3 - <<'PY'
-          import json, re, sys
+          import json, os, re, sys
           trailer = re.compile(r"^Signed-off-by: .+ <[^<>@\s]+@[^<>\s]+>\s*$", re.M)
+          commits = [json.loads(line) for line in open("commits.jsonl", encoding="utf-8")]
+          total = int(os.environ["TOTAL"])
+          if len(commits) != total:
+              print(f"The API listed {len(commits)} of this pull request's {total} commits (it stops at 250),")
+              print("so the sign-off cannot be checked. Split the pull request or squash some commits.")
+              sys.exit(1)
           checked, missing = 0, []
-          for line in open("commits.jsonl", encoding="utf-8"):
-              c = json.loads(line)
-              if len(c.get("parents") or []) > 1:
-                  continue  # a merge commit made by GitHub
+          for c in commits:
+              by_github = ((c.get("committer") or {}).get("login") == "web-flow"
+                           and (c["commit"].get("verification") or {}).get("verified") is True)
+              if len(c.get("parents") or []) > 1 and by_github:
+                  continue  # a merge commit GitHub made
               login = (c.get("author") or {}).get("login") or ""
               if login.endswith("[bot]"):
                   continue  # automation
