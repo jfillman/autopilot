@@ -1,0 +1,48 @@
+# Developer Certificate of Origin: every commit you author on a pull request carries a Signed-off-by trailer
+# (CONTRIBUTING.md). Merge commits GitHub creates (merging, "Update branch") and commits by bot accounts are exempt.
+# Reads the pull request's commits through the API, so it needs no checkout and no third-party action.
+name: DCO
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+
+permissions:
+  contents: read
+  pull-requests: read
+
+jobs:
+  dco:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Every authored commit is signed off
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          gh api --paginate "repos/${REPO}/pulls/${PR}/commits" --jq '.[]' > commits.jsonl
+          python3 - <<'PY'
+          import json, re, sys
+          trailer = re.compile(r"^Signed-off-by: .+ <[^<>@\s]+@[^<>\s]+>\s*$", re.M)
+          checked, missing = 0, []
+          for line in open("commits.jsonl", encoding="utf-8"):
+              c = json.loads(line)
+              if len(c.get("parents") or []) > 1:
+                  continue  # a merge commit made by GitHub
+              login = (c.get("author") or {}).get("login") or ""
+              if login.endswith("[bot]"):
+                  continue  # automation
+              checked += 1
+              msg = c["commit"]["message"]
+              if not trailer.search(msg):
+                  missing.append(f"  {c['sha'][:7]}  {msg.splitlines()[0][:72]}")
+          if missing:
+              print(f"{len(missing)} of {checked} authored commits have no Signed-off-by trailer:")
+              print("\n".join(missing))
+              print("\nAdd it to every commit on the branch and push again, for example:")
+              print("  git rebase --signoff origin/main && git push --force-with-lease")
+              print("See CONTRIBUTING.md, 'Developer Certificate of Origin'.")
+              sys.exit(1)
+          print(f"All {checked} authored commits are signed off.")
+          PY

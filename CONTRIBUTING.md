@@ -12,7 +12,7 @@ No separate contributor license agreement is required.
 
 ## Developer Certificate of Origin
 
-Every commit must be signed off to certify that you have the right to submit the work under
+Every commit you author must be signed off to certify that you have the right to submit the work under
 the project's license, per the [Developer Certificate of Origin 1.1](https://developercertificate.org/):
 
 ```
@@ -20,8 +20,12 @@ git commit -s
 ```
 
 This adds a `Signed-off-by: Your Name <you@example.com>` trailer to the commit message.
-Use a real name and an address you control. Pull requests with unsigned commits will be
-asked to add the sign-off before review.
+Use a real name and an address you control.
+
+A check named `dco` runs on every pull request and fails if a commit you authored has no
+sign-off. To add it to every commit on your branch, run `git rebase --signoff origin/main`
+and push with `--force-with-lease`. Merge commits that GitHub creates (merging a pull
+request, or updating its branch) and commits made by bot accounts are exempt.
 
 ## Third-party code
 
