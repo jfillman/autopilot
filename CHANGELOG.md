@@ -1,9 +1,15 @@
 # Changelog
 
-Autopilot's gateway and runtime images are tagged `gateway-v*`, `runtime-v*` and `runtime-<name>-v*`; this file
-says what each gateway tag adds. The manager cuts the tags.
+Autopilot's gateway and runtime images are tagged `gateway-go-v*` (the Go gateway; the Python `gateway-v*` image is no longer
+built), `runtime-v*` and `runtime-<name>-v*`; this file says what each gateway tag adds. The manager cuts the tags.
 
 ## Unreleased
+
+### Removed (A-9: the Python gateway's image, its workflow and the drift guard)
+- The Go gateway is the deployed one (hangar-dev, hard cutover 2026-11-15), so the Python gateway is no longer built: the repo's root `Dockerfile`, `.github/workflows/gateway-image.yaml` (`gateway-v*` tags) and the `autopilot-gateway` console script in `pyproject.toml` are removed. Published `gateway-v*` images (last `gateway-v0.11.0`) stay in the registry; no new one can be tagged from this repo. `python -m autopilot.serve` still runs the Python gateway locally for the test suite.
+- The drift guard is removed: `gateway/PORTED.json`, `tools/gen_gateway_ported.py`, its `--check` step in `gateway-go-image.yaml` and its three tests in `tests/test_gateway_go.py`. It made every Python change be ported to Go while Python was the deployed gateway; the Go code is the source now.
+- Kept, because something else still uses them: `src/autopilot` (the `tools/gen_gateway_*.py` generators drive it to write the Go gateway's embedded registry, schema and contract copies and its parity fixtures; the Python test suite, Preflight and the smoke tools import it), `.dockerignore` (the Go and runtime image builds use the repository root as context), the runtime images, `schemas/`, `contract/`.
+- Docs (README, CLAUDE.md, `docs/admin/go-gateway*.md`, `docs/admin/README.md`, `docs/index.md`, `docs/user/README.md`) say the Go gateway is deployed and the Python one is a reference only.
 
 ### Changed (sync the vendored Airframe copies to airframe c55f5b6: Dex `spec.rotation`, SEC-12)
 - `schemas/appspec.schema.json`, `schemas/airframe-contract.json` and their Go copies in `gateway/internal/airframe/` are airframe `c55f5b6` (airframe#167). A field addition, nothing removed: the AppSpec Dex component takes `rotation` (integer, minimum 0, default 0; attach mode), the way to rotate the OAuth client secret (when it differs from `status.observedRotation`, function-dex deletes and re-registers the client with a new secret and records the value); a CEL rule `rotation applies to mode attach only` refuses it on a server-mode Dex; the contract adds a Dex agent note on the rotation, the `DexRotationFailed` reason for `ComponentReady` (the rotation failed and the next reconcile retries) and a widened `DexAttachReady` meaning. `schemas/agentrun.xrd.yaml`, `src/autopilot/vendor/agentrun_compose.py` and `src/autopilot/vendor/airframe_sidecars.py` do not differ at that commit and are unchanged. `AIRFRAME_REF` in both workflows moves with them; `gateway/internal/airframe/testdata/plan.json` and `gateway/PORTED.json` are regenerated (no Python source the Go port carries changed; only `level_with` moves).

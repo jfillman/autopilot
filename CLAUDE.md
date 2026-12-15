@@ -2,8 +2,8 @@
 
 Autopilot runs AI agent workloads with bounded authority and every action on the record. This repo holds the AI
 gateway (the MCP surface agents call: sessions, budgets, tool dispatch, model proxy), the code that plugs Hangar into
-it and into Clearance, the agent definitions, the Preflight evaluation cases and the AppSpec planner. Python gateway
-(`src/autopilot/`) is the deployed one; a Go port lives in `gateway/`.
+it and into Clearance, the agent definitions, the Preflight evaluation cases and the AppSpec planner. The Go gateway
+(`gateway/`) is the deployed one; the Python gateway (`src/autopilot/`) is no longer built and stays as the reference the Go fixtures are generated from.
 
 Hangar is an internal developer platform: a Crossplane control plane, Argo CD/GitOps delivery, a Backstage portal
 (the Tower plugin plus the backstage app), the Glidepath CI/CD engine, Apron (installs it onto clusters), Airframe
@@ -11,8 +11,8 @@ Hangar is an internal developer platform: a Crossplane control plane, Argo CD/Gi
 
 ## Layout
 
-- `src/autopilot/` the Python gateway (`engine/` is the ported core), planner, Hangar tools, CLI (`autopilot`).
-- `gateway/` the Go gateway (own `go.mod`, `Dockerfile`, `cmd/`, `internal/`).
+- `gateway/` the Go gateway, the deployed one (own `go.mod`, `Dockerfile`, `cmd/`, `internal/`).
+- `src/autopilot/` the Python reference gateway (`engine/`), planner, Hangar tools, Preflight, CLI (`autopilot`); no image is built from it.
 - `agents/` agent definitions (YAML); `preflight/cases/` Preflight evaluation cases; `schemas/` JSON schemas.
 - `policy/hangar/` the Hangar policy bundle and the names passed to the Clearance core (`core-env.json`).
 - `runtime/` the generic agent runtime image and its variants (`catalog.yaml`); `contract/` the generated API contract.
@@ -32,9 +32,8 @@ There is no Makefile and no linter. `.github/workflows/test.yaml` (every push an
 
 ## Releases and versioning
 
-Images are released by git tag, cut by the manager (`CHANGELOG.md`): `gateway-v*` builds `ghcr.io/jfillman/autopilot-gateway`
-(the deployed Python image); `gateway-go-vX.Y.Z` builds `autopilot-gateway-go` after the same gates
-(`docs/admin/go-gateway-release.md`); `runtime-v*` and `runtime-<name>-v*` build the agent runtime images. Pin by tag and digest.
+Images are released by git tag, cut by the manager (`CHANGELOG.md`): `gateway-go-vX.Y.Z` builds `ghcr.io/jfillman/autopilot-gateway-go`,
+the deployed gateway (`docs/admin/go-gateway-release.md`); the Python image (`gateway-v*`) is no longer built; `runtime-v*` and `runtime-<name>-v*` build the agent runtime images. Pin by tag and digest.
 `CHANGELOG.md` says what each gateway tag adds; new entries go under `Unreleased`.
 
 ## Rules

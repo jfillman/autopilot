@@ -222,6 +222,3 @@ def test_the_version_comes_from_the_image():
     from autopilot.version import gateway_version
     assert gateway_version({}) == "dev"
     assert gateway_version({"AUTOPILOT_GATEWAY_VERSION": "gateway-v0.4.2"}) == "gateway-v0.4.2"
-    dockerfile = (ROOT / "Dockerfile").read_text()
-    assert "ENV AUTOPILOT_GATEWAY_VERSION=${GATEWAY_VERSION}" in dockerfile
-    assert "GATEWAY_VERSION=${{ github.ref_name }}" in (ROOT / ".github" / "workflows" / "gateway-image.yaml").read_text()

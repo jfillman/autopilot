@@ -2,19 +2,21 @@
 
 What it takes to run the Go gateway (`gateway/`, [go-gateway.md](go-gateway.md)) on a cluster: the image and how it is released, the
 database steps, the settings, and the ordered cutover and rollback. **Nothing here deploys anything**: merging to `main` ships no image and
-changes no cluster. The Python gateway stays the deployed one and the rollback target until the cutover (S9) is done and accepted.
+changes no cluster. **The cutover is done**: hangar-dev has served the Go gateway since 2026-11-15 (hard cutover, owner's choice, no 7-day canary).
+The Python image workflow and `Dockerfile` are removed; the published `gateway-v*` images (last: `gateway-v0.11.0`) stay in the registry, so
+the rollback below still works by pinning one, but no new Python image is built.
 
 ## The image
 
-| | Python (today) | Go (S7) |
+| | Python (retired: no longer built) | Go (deployed) |
 |---|---|---|
-| Dockerfile | `Dockerfile` | `gateway/Dockerfile` |
-| Workflow | `.github/workflows/gateway-image.yaml` | `.github/workflows/gateway-go-image.yaml` |
-| Tag | `gateway-v*` (live: `gateway-v0.9.1`) | `gateway-go-v<major>.<minor>.<patch>` |
+| Dockerfile | removed | `gateway/Dockerfile` |
+| Workflow | removed | `.github/workflows/gateway-go-image.yaml` |
+| Tag | `gateway-v*` (last: `gateway-v0.11.0`) | `gateway-go-v<major>.<minor>.<patch>` |
 | Package | `ghcr.io/jfillman/autopilot-gateway` | `ghcr.io/jfillman/autopilot-gateway-go` |
 
 The tag namespaces and packages are disjoint (`gateway-v*` does not match `gateway-go-v0.1.0` and the reverse), so a Go release cannot
-replace, or be mistaken for, a Python one, and the Python image is still there to roll back to.
+replace, or be mistaken for, a Python one, and the published Python images are still there to roll back to.
 
 The Go image is one static binary on distroless static, nonroot (uid 65532), no shell, nothing written at runtime (a read-only root filesystem
 works), for `linux/amd64` and `linux/arm64`. The entrypoint is the binary and the default command is `serve`; the same image is the gateway
@@ -27,7 +29,7 @@ A pull request that touches the Go gateway runs every gate and **builds the imag
 `gateway-go-v*` tag runs the same gates and then pushes. Nothing is pushed unless all of these pass:
 
 1. the tag is `gateway-go-vMAJOR.MINOR.PATCH`;
-2. the generators are current: `gen_gateway_registry.py`, `gen_gateway_ported.py`, `gen_gateway_readapi.py`, `gen_gateway_env_table.py` (each `--check`);
+2. the generators are current: `gen_gateway_registry.py`, `gen_gateway_readapi.py`, `gen_gateway_env_table.py` (each `--check`);
 3. `go vet ./...` and `go test -race ./...` over a real Postgres (the database, read-only-role and migrate tests) and the real Clearance core binary;
 4. the replay of Clearance's golden corpus through the Go gateway (`TestCorpusReplaysThroughGateway`);
 5. the environment table matches the Python source (`tests/test_gateway_env_table.py`);
@@ -226,8 +228,8 @@ Before: a `gateway-go-v*` tag was pushed by the owner and the workflow is green;
    records carry the same fields as the baseline's (the replay proves the shapes; this proves the wiring).
 9. **Record the comparison** for the first runs after the switch against the step-1 baseline (decisions, outcome records, run results, trigger ledger
    states), and attach it to the S9 report. Differences are explained or the cutover is rolled back.
-10. **Close**: keep `implementation: go`; the Python image tag stays in the values (the rollback). Removing the Python gateway and its workflow is a later
-    change, not this one.
+10. **Close**: keep `implementation: go`; the Python image tag stays in the values (the rollback). Removing the Python gateway's image and workflow was a
+    later change (done after the cutover held).
 
 ### Rollback
 

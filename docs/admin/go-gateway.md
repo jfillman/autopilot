@@ -4,10 +4,10 @@
 `catalog.read`, `argo.app.get`, `app.api.get`, `artifact.put`, `artifact.get`) and the Glidepath and repository tools (A-9 S5b:
 every `glidepath.*` tool, `repo.file.get`, `repo.pr.open`, `repo.pr.open_upper`, `argo.sync.lower`) and the definition set (A-9 S4, 2026-11-15:
 the Agent XR loader, the schema, the publish to the core) and the Airframe tools (A-9 S5c, 2026-11-15: `airframe.*`, `xr.request`) are in, on top of the first
-slice and the catch-up (S0); built and tested, off by default, not deployed.** The Python gateway (`src/autopilot/serve.py`, the repo's `Dockerfile`, `gateway-image.yaml`) is
-still the gateway on every cluster and is still the reference: it is **not removed**. Nothing selects the Go image until
-the managing cutover does (S7 added its release workflow and an Apron switch, off by default: [go-gateway-release.md](go-gateway-release.md)). This page says what the Go gateway (`gateway/`) already does, how it is proven equal to the
-Python one, how it is kept equal ([the drift guard](#the-drift-guard)), and exactly what is left.
+slice and the catch-up (S0). Deployed: hangar-dev has served it since the hard cutover of 2026-11-15** ([go-gateway-release.md](go-gateway-release.md)).
+The Python gateway's image (the repo's old `Dockerfile`, `gateway-image.yaml`) and its drift guard (`gateway/PORTED.json`) are removed; its
+code (`src/autopilot`) stays only as the reference the generated fixtures below are driven from. This page says what the Go gateway (`gateway/`) does,
+how it was proven equal to the Python one, and what is left.
 
 ## What it is
 
@@ -1621,24 +1621,12 @@ status, content type, `Allow` and JSON body; 17 cases differ on purpose, 5 more 
   `gateway/sql/gateway-api-reader.sql` (and the Python deployment's existing role passes the check too). Still true: events filtered by `subject` or `key` walk the table (bounded
   by the 5 s statement timeout, the 30 days and 200,000 rows); `api` serves no metrics (Python's does not).
 
-## The drift guard
+## The drift guard (removed)
 
-`gateway/PORTED.json` lists every Python file the Go gateway ports, the Go paths that carry it, what of it
-the Go gateway carries, what is left in it for a later slice, and the SHA-256 the file had when the Go code was last
-brought level with it. `tests/test_gateway_go.py` fails when a listed file's hash differs. A hash cannot tell whether a
-change matters to the port, so the failure asks the author to read it and do one of two things: port the change to Go in
-the same pull request (with a test that holds the Go result equal to the Python one), or confirm it does not touch what the
-Go gateway carries. Either way the next step is `python tools/gen_gateway_ported.py`, which shows what changed since the
-manifest and records the new hashes. The manifest is not edited by hand; its tables live in the tool.
-
-The guard is checked for being empty: the manifest must list a fixed set of core files (removing one to silence a change
-fails), every listed file and Go path must exist, and a changed hash is shown to be reported. Every Python file under
-`src/autopilot` is also classified, as ported, as belonging to a later slice (`not_ported`, with the slice) or as out of
-scope (with the reason), so a new Python module fails the test until someone decides which. The three Clearance pins
-(CI, `pyproject.toml`, `go.mod`) are checked to be one release.
-
-Limits: it notices a change to a file, not to a behaviour that lives somewhere it does not list, and it cannot say that a
-port is right (the equivalence tests do). Its use is that nobody changes a ported file without having looked at the Go side.
+`gateway/PORTED.json` and `tools/gen_gateway_ported.py` held every Python file the Go gateway ported to the hash it had when the Go
+code was last brought level with it, so a Python change could not go unported while the Python gateway was the deployed one. With the Go
+gateway deployed it is removed: the Go code is the source now. The generated fixtures (above) still hold the Go gateway to the Python
+reference's recorded behaviour, case by case.
 
 ## Timeouts, pools and what never blocks
 
@@ -1811,8 +1799,7 @@ Not ported, and still the Python gateway's:
   The gateway decides the repository and the path again, not the fields.
 - **A `held` outbox reason** (since clearance v0.28.0 the core takes every kind the gateway writes). (`api`, the Prometheus endpoint and the OTLP logs are S6, above.)
 - **Release plumbing** (S7, [go-gateway-release.md](go-gateway-release.md)): the `gateway-go-v*` image workflow, `migrate`, the read-only role, the environment table
-  ([go-gateway-env.md](go-gateway-env.md)) and, in Apron, a switch that is off by default. No tag is pushed and nothing is deployed. The Python image stays what
-  `gateway-image.yaml` builds, and the rollback.
+  ([go-gateway-env.md](go-gateway-env.md)) and, in Apron, a switch that is off by default. (Since retired: the Python image workflow is removed after the cutover.)
 
 The 7-day canary, moving every definition to it, and removing the Python gateway are the managing agent's later steps,
 after the remainder above is ported.
@@ -1849,4 +1836,4 @@ so the gateway's identity needs the Role on AgentRuns in `autopilot-runs` it alr
 
 Tests: `cd gateway && go vet ./... && go test -race ./...`. The replay needs the release's published corpus (`golden-corpus.jsonl` in the directory `CLEARANCE_CORPUS_DIR` names) and the
 core binary (`CLEARANCE_CORE_BIN`); the database tests need a scratch Postgres (`AUTOPILOT_TEST_PG`); without them those
-tests skip. `pytest tests/test_gateway_go.py` runs all of it with the suite's core, and the drift guard.
+tests skip. `pytest tests/test_gateway_go.py` runs all of it with the suite's core.
