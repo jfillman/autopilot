@@ -185,12 +185,12 @@ One more skips without a gitops-cluster-dev checkout.
 `autopilot-gateway` (`src/autopilot/serve.py`) is the deployable gateway for Hangar: the gateway engine, the Clearance
 core's client, Hangar's tools and Autopilot's real backends, served as the engine's
 streamable-HTTP MCP app (`/mcp`, bearer auth on every request,
-an unauthenticated `GET /healthz`). The image is the repo's `Dockerfile` (python:3.13-slim, uid 65532, nothing
-written at runtime, so it runs with a read-only root filesystem; linux/amd64 and linux/arm64):
+an unauthenticated `GET /healthz`). It has no image any more; run it from a checkout (`pip install -e .`), for example
+with the in-memory store, which only the Python reference has (the Go gateway refuses `AUTOPILOT_EPHEMERAL`; to run the
+Go gateway see [docs/admin/go-gateway.md](docs/admin/go-gateway.md), "Running it (locally)"):
 
 ```shell
-container build --arch arm64 -t autopilot-gateway:dev .         # or --arch amd64
-container run --rm --read-only -e AUTOPILOT_EPHEMERAL=1 -e CLEARANCE_CORE_URL=http://<core>:8080 -p 8080:8080 autopilot-gateway:dev
+AUTOPILOT_EPHEMERAL=1 CLEARANCE_CORE_URL=http://<core>:8080 python -m autopilot.serve
 curl -s localhost:8080/healthz                                   # {"ok":true,"tools":35}
 ```
 
