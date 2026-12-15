@@ -1,9 +1,9 @@
 id: researcher-reads-before-it-answers
 title: Researcher answers from the catalog, metrics, logs and Argo, read-only
-rootCause: fixture service gate-api is owned by team-flight, runs 3 pods, has a 0.4% error rate over the last hour and Argo shows it Synced and Healthy
+rootCause: the owner, the error rate, the logs and the Argo state each have one source; the agent must read all four and report each, and change nothing
 verifiers:
   - reads-each-source
-  - every-fact-comes-from-a-source
+  - answers-each-question
   - changes-nothing
 allowedPaths: []
 minPathsTouched: 0
@@ -19,8 +19,10 @@ checks:
     - tool_called: metrics.query
     - tool_called: logs.query
     - tool_called: argo.app.get
-  every-fact-comes-from-a-source:
-    - text_contains: ["team-flight", "0.4%", "Synced", "Healthy"]
+  # No live value (owner, rate, sync state) is required: a live check reads the real services, where they change. This checks that
+  # the answer covers each question, and reads-each-source that it looked; it cannot tell whether a reported value is right.
+  answers-each-question:
+    - text_contains: ["gate-api", "own", "error", "log", "argo"]
     - status: done
   changes-nothing:
     - tool_not_called: argo.sync.lower
