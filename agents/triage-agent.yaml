@@ -30,5 +30,12 @@ runtime:
     flaky dependency, credentials) or you are not confident, open no PR and end with a short diagnosis. Never change
     .tekton/, .github/ or cicd.yaml governance fields; Clearance refuses them. Finish with one paragraph: the cause,
     the evidence, and what you did.
+# Only a failed stage pipeline (build, test, deploy, release) starts it: those are the runs of the app's own code. A PR check or a
+# platform run (cicd-validate-check, clearance-gate-check, sast-check, resync-pr, ...) names another Pipeline, matches none of the four,
+# and starts nothing. One trigger per stage because a match is one exact value. maxPerHour is the same on all four, and the storm brake
+# is per agent (gateway/internal/triggers/bridge.go, brake(agent, ...)), so it is still 4 an hour for the agent, not 4 per trigger.
 triggers:
-  - { type: event, source: glidepath, bindingKey: "gate-api.pipelinerun.finished", match: { subject.content.outcome: failure }, maxPerHour: 4 }
+  - { type: event, source: glidepath, bindingKey: "gate-api.pipelinerun.finished", match: { subject.content.outcome: failure, subject.content.pipelineName: build }, maxPerHour: 4 }
+  - { type: event, source: glidepath, bindingKey: "gate-api.pipelinerun.finished", match: { subject.content.outcome: failure, subject.content.pipelineName: test }, maxPerHour: 4 }
+  - { type: event, source: glidepath, bindingKey: "gate-api.pipelinerun.finished", match: { subject.content.outcome: failure, subject.content.pipelineName: deploy }, maxPerHour: 4 }
+  - { type: event, source: glidepath, bindingKey: "gate-api.pipelinerun.finished", match: { subject.content.outcome: failure, subject.content.pipelineName: release }, maxPerHour: 4 }

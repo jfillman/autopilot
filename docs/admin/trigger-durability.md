@@ -74,8 +74,18 @@ first). It reads at most 1000 runs per app per sweep and logs when it hits that.
 
 Limits, stated: a trigger that matches a CDEvent field a run record does not carry (anything but the outcome, the
 pipeline and the subject id) will not match a rebuilt event; no definition does today (`triage-agent` matches
-`subject.content.outcome`). Events other than `pipelinerun.finished` are not reconciled: there is no record to read
+`subject.content.outcome` and `subject.content.pipelineName`, both of which a rebuilt event carries: the run record's `pipeline` is
+the Tekton `tekton.dev/pipeline` annotation, the name of the Pipeline the run used). Events other than `pipelinerun.finished` are not reconciled: there is no record to read
 them back from. The storm brake's window is in memory, so a restart resets it.
+
+### Which runs start `triage-agent`
+
+`agents/triage-agent.yaml` has four triggers, one per stage pipeline (a `match` value is one exact string), each with the key
+`gate-api.pipelinerun.finished`, `subject.content.outcome: failure`, `subject.content.pipelineName: <stage>` and `maxPerHour: 4`.
+The storm brake is per agent, not per trigger, so the four share one limit of 4 an hour. A run of any other Pipeline matches none of the
+four: it is not launched, not braked and not `missed`. Only a stage run's failure is the app's own code failing; PR checks and platform
+runs never send a finished event, so before this the sweep alone found them and counted each as a missed event. A run record with no
+`pipeline` rebuilds an event with no `pipelineName` and matches nothing.
 
 ## The scheduler
 
@@ -151,8 +161,10 @@ The design, when it is built:
 For the manager, after a gateway tag with this change is pinned in apron (and the metrics port wired). Context
 `hangar-dev`; the gateway is `deploy/clearance` in `autopilot-system` (one replica, Recreate), its database
 `autopilot-pg` (database `autopilot`), glidepath-api `deploy/glidepath-api` in `platform-system` (2 replicas, label
-`app=glidepath-api`). The trigger under test is `triage-agent` (`gate-api.pipelinerun.finished`, outcome failure, 4
-an hour).
+`app=glidepath-api`). The trigger under test is `triage-agent` (`gate-api.pipelinerun.finished`, outcome failure, only
+the stage pipelines `build`, `test`, `deploy` and `release`, 4 an hour for the agent). A failed PR check or platform run
+(`cicd-validate-check`, `clearance-gate-check`, `sast-check`, `resync-pr`, ...) starts nothing, and the sweep neither launches it nor
+counts it in `autopilot_trigger_missed_total`; to test the lab path, fail a stage run, not a PR check.
 
 Shorthands:
 
