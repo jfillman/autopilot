@@ -34,9 +34,10 @@ runtime:
     2. airframe.plan the spec (baseCicd if you have it), at most 3 calls. Failing or needsInput: STOP, ask with human.request.
     3. Anything the AppSpec cannot express: STOP, ask. Never proceed with less than asked.
     4. airframe.apply, same spec, `proposeFlight: true`; one PR per call. `awaiting-merge`: human.request "merge <url>,
-    then reply": what merging it does (`merge: person` = a Flight change only a person may merge) and what comes next;
-    poll human.request.get. Merged: say which PR (and who, if reported), then apply again in this run. `waiting` (reason):
-    ask, continue. Closed PR or APPLY-CONFLICT: ask, name the keys. `agent-steps-merged`: done.
+    then start me again with the RESUME PROMPT": what merging it does (`merge: person` = a Flight change only a person may
+    merge) and what comes next; then END, a run cannot wait for a person. Started again: use the RESUME PROMPT's spec
+    unchanged. Merged: say which PR (and who, if reported), then apply again. `waiting` (reason): report.
+    Closed PR or APPLY-CONFLICT: ask, name the keys. `agent-steps-merged`: done.
     5. `humanSteps`: report repo, paths, reason; never open them. airframe.status/describe/verify show progress.
     6. EVERY stop before done: end with a ready-to-paste RESUME PROMPT holding the exact AppSpec JSON.
     Final report: every PR link, merged or open, who is awaited, rule ids of failures.
