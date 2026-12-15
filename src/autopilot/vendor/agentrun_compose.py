@@ -78,7 +78,7 @@ class ClusterConfig:
     clearance_namespace: str = "autopilot-system"
     clearance_selector: dict[str, str] = field(default_factory=lambda: {"app.kubernetes.io/name": "autopilot-gateway"})
     clearance_port: int = 8080
-    # The gateway's Service name in clearance_namespace (the old name, `clearance`, retired with R-10e).
+    # The gateway's Service name in clearance_namespace.
     gateway_service: str = "autopilot-gateway"
     model_proxy_selector: dict[str, str] = field(default_factory=lambda: {"app.kubernetes.io/name": "model-proxy"})
     model_proxy_port: int = 8081
@@ -298,8 +298,7 @@ def _pod_spec(xr: dict[str, Any], cfg: ClusterConfig, created: datetime) -> dict
               {"name": "tmp", "mountPath": "/tmp"}]
     sources: list[dict[str, Any]] = []
     if mode != "none":
-        # AUTOPILOT_URL and the `autopilot`-audience token. (R-10b rendered CLEARANCE_URL and a `clearance`-audience token
-        # beside them for the previous runtime image and gateway; R-10e dropped both.)
+        # The gateway's URL and a token for the `autopilot` audience, which the gateway accepts from runs.
         gateway_url = f"http://{cfg.gateway_service}.{cfg.clearance_namespace}.svc:{cfg.clearance_port}"
         env.append({"name": "AUTOPILOT_URL", "value": gateway_url})
         sources.append({"serviceAccountToken": {"audience": "autopilot", "expirationSeconds": 3600,

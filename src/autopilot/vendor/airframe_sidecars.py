@@ -1,4 +1,4 @@
-r"""The XRD sidecar contract: xrds/<kind>.meta.yaml (AF-3, review A3).
+r"""The XRD sidecar contract: xrds/<kind>.meta.yaml.
 
 Why sidecars: the agent-facing contract (what a kind produces, what its conditions mean, how to check
 that an XR really works) was meant to live on the XRD as x-hangar-* extension keys, but every XRD is
@@ -22,7 +22,7 @@ A sidecar:
     conditions:                      # closed reason sets for this kind's custom conditions
       - type: ComponentReady
         reasons: [{reason: PostgreSQLReady, status: "True", meaning: ...}]
-    knownFailures:                   # messages a condition carries for a known external cause (review C8)
+    knownFailures:                   # messages a condition carries for a known external cause
       - id: CNPGWebhookUnavailable   # stable id an agent can branch on
         condition: Synced            # the condition whose message is matched
         match: 'failed calling webhook "[a-z]+\.cnpg\.io"'

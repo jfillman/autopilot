@@ -5,6 +5,9 @@ says what each gateway tag adds. The manager cuts the tags.
 
 ## Unreleased
 
+### Changed (sync the vendored Airframe copies to airframe 54ba1f4)
+- `schemas/appspec.schema.json`, `schemas/airframe-contract.json`, their Go copies in `gateway/internal/airframe/`, `schemas/agentrun.xrd.yaml`, `src/autopilot/vendor/agentrun_compose.py` and `src/autopilot/vendor/airframe_sidecars.py` are airframe `54ba1f4`. Airframe rewrote XRD descriptions, agent notes and docstrings since `071f961`, and added one agent note on the Dex gRPC admin API's mutual TLS. Text only: no field, type or rule changes. `AIRFRAME_REF` in both workflows moves with them; `gateway/internal/airframe/testdata/plan.json` and `gateway/PORTED.json` are regenerated (the sidecar and compose changes are docstrings and comments that do not affect the Go port).
+
 ### Added (SEC-9: `CLEARANCE_CA_FILE`, a named CA for the Clearance URLs; minor release)
 - New optional setting `CLEARANCE_CA_FILE` (Go `serve` and `api`, Python `serve`): a PEM file of extra CA certificates, added to the system roots (never replacing them), that every client of `CLEARANCE_CORE_URL` and `CLEARANCE_API_URL` trusts, so Clearance can be served over https with a certificate from a private CA. It follows `AUTOPILOT_JWKS_CA_FILE`: a missing, unreadable or certificate-free file is a configuration error at start; **unset (the value that restores the old behaviour) changes nothing**.
 - Go `serve`: both core clients (the decisions' and the definition set's) take it through the Clearance client's `CAFile` option at the pinned version (no copy or fork of the client), and the clearance-api reader behind Preflight scoring uses the client's `NewHTTPClient`. Go `api` calls neither URL (it names `CLEARANCE_API_URL` in `/v1/contract`), so it only checks the file at start. Python `serve` builds an `ssl` context (system roots plus the file) for its core client; the Python read API calls neither URL.
