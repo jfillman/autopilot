@@ -28,7 +28,7 @@
 # 55-autopilot/agentrun-reaper/, decision D20) 60 minutes past min(expiresAt, creation + max TTL).
 #
 # Test changes via a copy first (AGENTS.md, docs/admin/agentrun-copy-test.md). Installed by airframe-service-catalog
-# on components.autopilot clusters since v0.3.169.
+# on components.autopilot clusters.
 apiVersion: apiextensions.crossplane.io/v2
 kind: CompositeResourceDefinition
 metadata:
@@ -45,7 +45,7 @@ spec:
     plural: agentruns
     singular: agentrun
   scope: Namespaced
-  # Review C13: deterministic Composition choice for an XR that names none (there is one per kind). The copy-test
+  # A deterministic Composition choice for an XR that names none (there is one per kind). The copy-test
   # points one scratch XR at a second Composition through spec.crossplane.compositionRef instead.
   defaultCompositionRef:
     name: agentruns.catalog.hangar.io
