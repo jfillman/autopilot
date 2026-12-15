@@ -2695,6 +2695,12 @@
                             }
                           },
                           "additionalProperties": false
+                        },
+                        "rotation": {
+                          "type": "integer",
+                          "description": "(attach) Rotation trigger for the client secret. Change it (raise it by one) to rotate: when it differs from status.observedRotation, function-dex deletes the client on the Dex server and registers it again with the same id and settings and a newly generated secret, writes that secret to `{name}-oauth-credentials` and records the value in status.observedRotation. A failure records nothing and the next reconcile retries (ComponentReady reason DexRotationFailed). 0, the default, never rotates an XR that has not rotated before.",
+                          "minimum": 0,
+                          "default": 0
                         }
                       },
                       "x-kubernetes-validations": [
@@ -2705,6 +2711,10 @@
                         {
                           "rule": "!has(self.checkRide) || self.mode == 'attach'",
                           "message": "checkRide applies to mode attach only"
+                        },
+                        {
+                          "rule": "self.mode == 'attach' || !has(self.rotation) || self.rotation == 0",
+                          "message": "rotation applies to mode attach only"
                         }
                       ],
                       "additionalProperties": false
