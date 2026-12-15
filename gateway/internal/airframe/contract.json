@@ -248,19 +248,25 @@
         "Server mode is one replica (sqlite on a ReadWriteOnce volume is single-writer; the XRD has no replicas field) with strategy Recreate, so a rollout stops the old pod before the new one starts and has a short outage. The default RollingUpdate deadlocks on EBS: the new pod cannot attach the volume the old pod still holds (FailedAttachVolume).",
         "The gRPC Admin API (5557) takes mutual TLS (SEC-4). Server mode composes cert-manager Certificate {name}-grpc-tls from ClusterIssuer hangar-cluster-ca (the platform-wide cluster CA; the XRD takes no issuer field) and Dex serves it, trusting only client certificates that CA signed; the NetworkPolicy admits 5557 only from function-dex pods in crossplane-system. Dex reads the certificate once at start, so the pod template carries the Certificate's observed revision and a renewal replaces the pod. The client is the function: the platform (apron) issues it a short-lived Certificate from the same CA and mounts it, through function-dex's DeploymentRuntimeConfig, at DEX_CLIENT_TLS_DIR (default /etc/function-dex/tls: tls.crt, tls.key, ca.crt). The function reads those files on every call, so a renewal needs no restart, and without them attach reports DexAttachFailed (there is no plaintext fallback).",
         "Attach mode adopts the secret the server already holds on already_exists and never prunes a live credentials Secret on a transient failure. It composes a Usage that blocks deleting the server while attachers exist.",
+        "Attach mode rotates the client secret only when spec.rotation differs from status.observedRotation (SEC-12): GetClient, DeleteClient, then CreateClient with the same client fields and a new secret, written to {name}-oauth-credentials; then it records spec.rotation in status.observedRotation. A failure (ComponentReady DexRotationFailed) records nothing, so the next reconcile retries; a client a half-finished rotation already deleted is simply created. The function declares status.observedRotation on every attach reconcile (server-side apply would drop it otherwise). The secret never appears in a condition, event or log (docs/user/dex-check-ride-credentials.md, Rotating the client secret).",
         "Attach mode with spec.checkRide.namespace set (off by default) also composes a provider-kubernetes Object, {name}-check-ride-credentials, that keeps Secret dex-check-ride-credentials (keys DEX_TOKEN_URL, DEX_CLIENT_ID, DEX_CLIENT_SECRET) in that app CI namespace equal to {name}-oauth-credentials, for the check ride (docs/user/dex-check-ride-credentials.md). It is declared exactly when the credentials Secret is, and removed with the XR. The function publishes only to app-<app>-cicd with <app> from the platform-stamped hangar.io/app label (equality, never parsed from a namespace); anything else, or a second XR of the same app also setting checkRide (lowest namespace/name wins), publishes nothing and raises a Warning event."
       ],
       "conditions": [
         {
           "reasons": [
             {
-              "meaning": "(attach mode) the client is registered on the server and {name}-oauth-credentials carries the secret the server actually holds - created fresh, confirmed unchanged, or adopted from the server when the Secret had been lost or drifted (the message says which; adoption also raises a Warning event).",
+              "meaning": "(attach mode) the client is registered on the server and {name}-oauth-credentials carries the secret the server actually holds - created fresh, confirmed unchanged, adopted from the server when the Secret had been lost or drifted, or rotated because spec.rotation changed (the message says which; adoption also raises a Warning event).",
               "reason": "DexAttachReady",
               "status": "True"
             },
             {
               "meaning": "(attach mode) the live CreateClient/GetClient call to the Dex server's gRPC Admin API failed (server unreachable, or a real error), or the client exists on the server without a secret this XR can use. A previously observed Secret is kept as it was, never pruned.",
               "reason": "DexAttachFailed",
+              "status": "False"
+            },
+            {
+              "meaning": "(attach mode) spec.rotation differs from status.observedRotation and the rotation failed - GetClient, DeleteClient or CreateClient failed, or the client on the server has no secret this XR may replace. The message names the call. status.observedRotation is left as it was, so the next reconcile retries; a previously observed Secret is kept as it was. If DeleteClient had succeeded, the client is absent until the retry creates it.",
+              "reason": "DexRotationFailed",
               "status": "False"
             },
             {
@@ -3537,8 +3543,8 @@
     "Dex": {
       "agentSummary": "A shared Dex OIDC server (mode: server) or a machine-to-machine OAuth2 client on an existing one (mode: attach).",
       "apiVersion": "catalog.hangar.io/v1alpha1",
-      "fieldsDescribed": 16,
-      "fieldsTotal": 16,
+      "fieldsDescribed": 17,
+      "fieldsTotal": 17,
       "file": "dex.yaml",
       "group": "catalog.hangar.io",
       "plural": "dexes"
