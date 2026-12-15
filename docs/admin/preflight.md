@@ -29,7 +29,8 @@ autopilot preflight run --all     # every case with scripted runs: exit 0 only i
 ```
 
 `preflight/runs/<case id>.yaml` holds the scripted `good` run and the **seeded bad run** for a case. The six Skyport
-cases have both; `--all` runs in CI (`.github/workflows/test.yaml`) and in `tests/test_preflight.py`. The two
+cases have both, and so do the three cases for deployed agents (`parachute-plans-then-applies`, `parachute-stops-on-bad-spec`,
+`researcher-reads-before-it-answers`); `--all` runs in CI (`.github/workflows/test.yaml`) and in `tests/test_preflight.py`. The two
 platform cases (`liveness-probe-never-ready`, `auto-ready-no-ready-condition`) have no scripted runs yet and are skipped.
 
 ## On a definition PR
@@ -49,6 +50,14 @@ cases (`agent: <name>`):
 3. When every case has finished, the definition's result lands in the **ledger**: `pass` only if every case passed.
    A run record of that definition (`run.launch`, `run.finish`, ...) then carries `preflight {result, definition,
    cases}` (what Clearance accepts) while the definition is unchanged; an edited definition is `not-run` again.
+
+## What the deployed-agent cases cannot check
+
+The candidate runs clamped (above), and `airframe.apply` costs GitHub calls, so a live check of a `parachute` definition has no
+`apply`. `parachute-plans-then-applies` therefore requires `airframe.capabilities` once and `airframe.plan` (at most 3 calls) and does
+not require `apply`: its scripted good run includes `apply`, but a check on it would fail every live check. `parachute-stops-on-bad-spec`
+holds live too, since it forbids `apply`. Offline, `tool_called` and `tool_count` count only calls that answered ok, and the check
+language has no order, so "plan before apply" is not asserted as an order.
 
 ## What it does not do
 

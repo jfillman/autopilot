@@ -45,6 +45,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/jfillman/autopilot/gateway/internal/definitions"
@@ -714,7 +715,7 @@ func (b *Bridge) newRequest(ctx context.Context, path string, params url.Values,
 	u.RawQuery = params.Encode()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u.String(), nil)
 	if err != nil {
-		return nil, errors.New("the request could not be built")
+		return nil, safef("the request could not be built")
 	}
 	req.Header.Set("Accept", accept)
 	req.Header.Set("Authorization", "Bearer "+token)
@@ -733,22 +734,22 @@ func (b *Bridge) GetJSON(ctx context.Context, path string, params url.Values) (a
 	}
 	resp, err := b.hc.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("%s: %s", path, errKind(err))
+		return nil, safef("%s: %s", path, errKind(err))
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode/100 != 2 {
-		return nil, fmt.Errorf("%s: HTTP %d", path, resp.StatusCode)
+		return nil, safef("%s: HTTP %d", path, resp.StatusCode)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxJSON+1))
 	if err != nil {
-		return nil, fmt.Errorf("%s: %s", path, errKind(err))
+		return nil, safef("%s: %s", path, errKind(err))
 	}
 	if len(body) > MaxJSON {
-		return nil, fmt.Errorf("%s: answer over %d bytes", path, MaxJSON)
+		return nil, safef("%s: answer over %d bytes", path, MaxJSON)
 	}
 	var out any
 	if err := json.Unmarshal(body, &out); err != nil {
-		return nil, fmt.Errorf("%s: the answer is not JSON", path)
+		return nil, safef("%s: the answer is not JSON", path)
 	}
 	return out, nil
 }
@@ -1017,10 +1018,28 @@ func str(v any) string {
 	return s
 }
 
-// errKind names an error without what it carries: a URL or a header value in it could hold a token.
+// safeError is an error whose text this package wrote from fixed words, a constant path, a status code or an errKind class:
+// it carries no URL query, header value or response body, so errKind may log it whole. GetJSON's failures are this type; before,
+// every one of them logged as the Go type ("*fmt.wrapError") and a failed reconcile sweep did not say why.
+type safeError string
+
+func (e safeError) Error() string { return string(e) }
+
+// safef builds a safeError. Its arguments must be fixed words, a constant path, a number or an errKind result, never an error's own text.
+func safef(format string, a ...any) error { return safeError(fmt.Sprintf(format, a...)) }
+
+// errKind names an error without what it carries: a URL or a header value in it could hold a token. It gives a class (timeout,
+// canceled, eof, connection refused, dns) or, for a safeError, its text; any other error is only its Go type.
 func errKind(err error) string {
 	var ne interface{ Timeout() bool }
+	var se safeError
 	switch {
+	case errors.As(err, &se):
+		return string(se)
+	case errors.Is(err, syscall.ECONNREFUSED):
+		return "connection refused"
+	case errors.Is(err, syscall.ECONNRESET):
+		return "connection reset"
 	case errors.Is(err, context.DeadlineExceeded):
 		return "timeout"
 	case errors.Is(err, context.Canceled):

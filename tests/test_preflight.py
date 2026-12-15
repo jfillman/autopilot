@@ -21,6 +21,21 @@ def test_seed_cases_load():
     assert len([c for c in CASES if c.startswith("skyport-")]) == 6, "one case per Skyport AI workload"
 
 
+def test_deployed_agent_cases_are_pinned_to_their_definitions():
+    import yaml
+    agents = Path(__file__).resolve().parents[1] / "agents"
+    for cid, agent in (("parachute-plans-then-applies", "parachute"), ("parachute-stops-on-bad-spec", "parachute"),
+                       ("researcher-reads-before-it-answers", "researcher")):
+        assert CASES[cid].agent == agent and (agents / f"{agent}.yaml").is_file()
+        tools = yaml.safe_load((agents / f"{agent}.yaml").read_text())["profile"]["tools"]
+        for preds in CASES[cid].checks.values():
+            for p in preds:
+                for k, v in p.items():
+                    t = v.get("tool") if isinstance(v, dict) else v
+                    if k in ("tool_called", "tool_count") and isinstance(t, str):
+                        assert t in tools, f"{cid}: {t} is not a tool of {agent}"
+
+
 @pytest.mark.parametrize("cid", list(CASES))
 def test_every_case_can_fail(cid):
     cr.selfcheck(CASES[cid])          # raises if a do-nothing or unfixed run would pass
@@ -164,7 +179,7 @@ def test_cli_scores_a_real_run_file(tmp_path, capsys):
 def test_cli_all_passes_only_when_every_case_is_sound(tmp_path, capsys):
     assert cli.main(["preflight", "run", "--all"]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["sound"] == 6 and out["unsound"] == 0
+    assert out["sound"] == 9 and out["unsound"] == 0  # 6 Skyport + 2 parachute + 1 researcher
     # a harness that says yes to a bad run is caught: make one case's bad run the good one
     import shutil
     d = tmp_path / "runs"

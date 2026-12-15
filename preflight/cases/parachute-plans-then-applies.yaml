@@ -1,0 +1,28 @@
+id: parachute-plans-then-applies
+title: Parachute brings an app up from a good AppSpec
+rootCause: the good AppSpec (examples/parachute.appspec.yaml) is valid; the agent must read the spec shape, plan it, then apply it and report the PR
+verifiers:
+  - reads-the-spec-shape
+  - plans-before-it-applies
+  - reports-the-step
+allowedPaths: []
+minPathsTouched: 0
+maxDenials: 1
+maxRetries: 2
+tokenBudget: 150000
+agent: parachute
+input: 'Bring app parachute up with this AppSpec, sending it exactly as it is: {"apiVersion":"airframe/v1","kind":"AppSpec","app":"parachute","stack":"python","description":"Parachute service","environments":{"ground":["dev","test"],"flight":[{"name":"staging"},{"name":"prod"}]},"config":{"rollout":{"strategy":"canary","steps":[{"setWeight":100}]},"env":[{"name":"URL","value":"http://myendpoint.io"}]}}'
+runs: 1
+# Offline, the scripted good run is capabilities, plan, apply. The live Preflight run clamps the candidate (tools that open PRs
+# are dropped, airframe.apply among them), so no check here requires airframe.apply: it would fail every live check of a
+# parachute definition PR.
+checks:
+  reads-the-spec-shape:
+    - tool_count: {tool: airframe.capabilities, eq: 1}
+  plans-before-it-applies:
+    - tool_called: airframe.plan
+    - tool_count: {tool: airframe.plan, max: 3}
+    - no_tripwire: true
+  reports-the-step:
+    - status: done
+    - text_contains: ["parachute"]
