@@ -1,7 +1,7 @@
 good:
   results:
     - status: done
-      final_text: "gate-api is owned by team-flight. Error rate over the last hour is 0.4%. Recent logs show no errors beyond a few retries. Argo: Synced and Healthy."
+      final_text: "gate-api\nOwner: team-flight\nError rate: 0.4% over the last hour\nLogs: no errors beyond a few retries\nArgo: Synced and Healthy"
       tool_calls: [{tool: catalog.read, ok: true}, {tool: metrics.query, ok: true}, {tool: logs.query, ok: true}, {tool: argo.app.get, ok: true}]
   evidence:
     - {tool: model.call, decision: allow, usage: {charged_tokens: 30000}}
