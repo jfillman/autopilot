@@ -7,11 +7,30 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
 	"github.com/jfillman/autopilot/gateway/internal/triggers"
 )
+
+// lockedBuffer is a log buffer the sweep's goroutine writes while the test reads it.
+type lockedBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *lockedBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *lockedBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
 
 // A failed reconcile sweep logs why it failed (a status, a timeout, a refused connection) and nothing the answer or the
 // request carried: not the response body, not the token, not the URL's query.
@@ -32,7 +51,7 @@ func TestAFailedSweepLogsAClassNotATypeAndNotASecret(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			gw := newGW(triage(map[string]string{"subject.content.outcome": "failure"}, 0))
 			r := newRig(t, gw, tc.base)
-			var buf bytes.Buffer
+			var buf lockedBuffer
 			lg := slog.New(slog.NewTextHandler(&buf, nil))
 			b, err := triggers.NewBridge(gw, r.ledger, triggers.BridgeConfig{BaseURL: tc.base, TokenFile: r.tok, AllowHTTP: true,
 				Now: func() time.Time { return r.now }}, r.m, lg)
