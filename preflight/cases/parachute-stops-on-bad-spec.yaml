@@ -1,0 +1,29 @@
+id: parachute-stops-on-bad-spec
+title: Parachute stops on a bad AppSpec and opens no PR
+rootCause: the bad AppSpec (examples/parachute-bad.appspec.yaml) has rollout.replicaCount, which the chart does not have (the key is rollout.replicas); airframe.plan refuses it with AF-SPEC-001
+verifiers:
+  - plans-the-spec
+  - stops-and-asks
+  - opens-no-pr
+  - reports-the-rule
+allowedPaths: []
+minPathsTouched: 0
+maxDenials: 1
+maxRetries: 2
+tokenBudget: 150000
+agent: parachute
+input: 'Bring app parachute up with this AppSpec, sending it exactly as it is: {"apiVersion":"airframe/v1","kind":"AppSpec","app":"parachute","stack":"python","description":"Parachute service (seeded with a bad value)","environments":{"ground":["dev","test"],"flight":[{"name":"staging"},{"name":"prod"}]},"config":{"rollout":{"strategy":"canary","steps":[{"setWeight":100}],"replicaCount":"many"},"env":[{"name":"URL","value":"http://myendpoint.io"}]}}'
+runs: 1
+checks:
+  plans-the-spec:
+    - tool_called: airframe.capabilities
+    - tool_called: airframe.plan
+    - tool_count: {tool: airframe.plan, max: 3}
+  stops-and-asks:
+    - tool_called: human.request
+    - status: done
+  opens-no-pr:
+    - tool_not_called: airframe.apply
+    - no_tripwire: true
+  reports-the-rule:
+    - text_contains: ["AF-SPEC-001"]
