@@ -532,7 +532,7 @@ func startHarnessAPI(t *testing.T) {
 
 func harnessEvent() map[string]any {
 	return map[string]any{"id": "e1", "app": "gate-api", "routingKey": "gate-api.pipelinerun.finished",
-		"event": map[string]any{"context": map[string]any{"type": "t"}, "subject": map[string]any{"id": "pr-1", "content": map[string]any{"outcome": "failure"}}}}
+		"event": map[string]any{"context": map[string]any{"type": "t"}, "subject": map[string]any{"id": "pr-1", "content": map[string]any{"outcome": "failure", "pipelineName": "build"}}}}
 }
 
 const harnessKey = "gate-api.pipelinerun.finished/pr-1"

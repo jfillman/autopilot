@@ -489,7 +489,7 @@ def test_a_claim_from_a_process_that_died_is_taken_by_the_next_one_at_once(clock
     replayed event launches it now, not STALE later (any event, not only the pipelinerun ones the sweep rebuilds)."""
     led = tl.MemoryTriggers()
     ev = {"id": eid_at(clock()), "app": "gate-api", "routingKey": "gate-api.pipelinerun.finished",
-          "event": {"subject": {"id": "gate-api-push-o", "content": {"outcome": "failure"}}}}
+          "event": {"subject": {"id": "gate-api-push-o", "content": {"outcome": "failure", "pipelineName": "build"}}}}
     assert led.claim("triage-agent", tl.trigger_key(ev), "stream", ev["id"], clock())     # ... and died
     clock.advance(seconds=20)
     g, runs = build(clock, led)

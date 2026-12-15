@@ -1427,7 +1427,7 @@ func TestTriggersThroughTheRealGateway(t *testing.T) {
 	}
 	env := func(id, pr string) map[string]any {
 		return map[string]any{"id": id, "app": "gate-api", "routingKey": "gate-api.pipelinerun.finished",
-			"event": map[string]any{"context": map[string]any{"type": "t"}, "subject": map[string]any{"id": pr, "content": map[string]any{"outcome": "failure"}}}}
+			"event": map[string]any{"context": map[string]any{"type": "t"}, "subject": map[string]any{"id": pr, "content": map[string]any{"outcome": "failure", "pipelineName": "build"}}}}
 	}
 	live := func() []*session.Session {
 		var out []*session.Session

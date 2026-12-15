@@ -17,6 +17,7 @@ import (
 
 	"github.com/jfillman/autopilot/gateway/internal/definitions"
 	"github.com/jfillman/autopilot/gateway/internal/dispatch"
+	"github.com/jfillman/autopilot/gateway/internal/tools"
 	"github.com/jfillman/autopilot/gateway/internal/triggers"
 )
 
@@ -1110,5 +1111,46 @@ func TestTheSchedulerRepairsAnOpenedSlotThatWasNeverLaunched(t *testing.T) {
 	}
 	if done := triggers.NewScheduler(gw, ledger, func() time.Time { return now.Add(time.Minute) }, nil, nil).Tick(ctx); len(done) != 0 || gw.nLaunch() != 1 {
 		t.Fatalf("%+v", done)
+	}
+}
+
+// The bundled triage-agent starts only on a failed stage pipeline (build, test, deploy, release): a swept failed PR check or platform run
+// launches nothing and is not counted as missed, and each stage launches once, all four under one 4-an-hour brake.
+func TestTriageAgentSweepStartsOnStagePipelinesOnly(t *testing.T) {
+	ctx := context.Background()
+	defs, err := definitions.LoadDir("../../../agents", tools.Default())
+	if err != nil || defs["triage-agent"] == nil || len(defs["triage-agent"].Triggers) != 4 {
+		t.Fatalf("%v %v", err, defs["triage-agent"])
+	}
+	gw := newGW(defs["triage-agent"])
+	a := newAPI(t)
+	r := newRig(t, gw, a.srv.URL)
+	_, _ = r.ledger.Cursor(ctx, triggers.Source, t0.Add(-time.Hour))
+	row := func(name, pipeline string) string {
+		return fmt.Sprintf(`{"name":%q,"app":"gate-api","namespace":"ns","status":"failed","pipeline":%q,"endTime":%q}`, name, pipeline, t0.Add(-10*time.Minute).Format("2006-01-02T15:04:05.123456789Z"))
+	}
+	a.runs = runsJSON(row("pr-1", "cicd-validate-check"), row("pr-2", "clearance-gate-check"), row("pr-3", "sast-check"), row("pr-4", "resync-pr"),
+		`{"name":"pr-5","app":"gate-api","namespace":"ns","status":"failed","endTime":"`+t0.Add(-10*time.Minute).Format("2006-01-02T15:04:05.123456789Z")+`"}`) // no pipeline at all
+	rc := triggers.NewReconciler(r.b, time.Minute, 24)
+	fresh, err := rc.Sweep(ctx)
+	if err != nil || len(fresh) != 0 || gw.nLaunch() != 0 || r.m.Count("missed/triage-agent/launched") != 0 {
+		t.Fatalf("%+v %v launches %d %v", fresh, err, gw.nLaunch(), r.m.C)
+	}
+	a.mu.Lock()
+	a.runs = runsJSON(row("st-build", "build"), row("st-test", "test"), row("st-deploy", "deploy"), row("st-release", "release"), row("pr-1", "cicd-validate-check"))
+	a.mu.Unlock()
+	fresh, err = rc.Sweep(ctx)
+	if err != nil || len(fresh) != 4 || gw.nLaunch() != 4 || r.m.Count("missed/triage-agent/launched") != 4 {
+		t.Fatalf("%+v %v launches %d %v", fresh, err, gw.nLaunch(), r.m.C)
+	}
+	if fresh, _ = rc.Sweep(ctx); len(fresh) != 0 || gw.nLaunch() != 4 {
+		t.Fatalf("a second sweep launched %+v", fresh)
+	}
+	// one brake for the agent, not one per trigger: a fifth failed stage run in the hour is braked
+	a.mu.Lock()
+	a.runs = runsJSON(row("st-build2", "build"))
+	a.mu.Unlock()
+	if fresh, _ = rc.Sweep(ctx); len(fresh) != 1 || fresh[0].Result != "braked" || gw.nLaunch() != 4 {
+		t.Fatalf("%+v launches %d", fresh, gw.nLaunch())
 	}
 }
