@@ -1387,7 +1387,38 @@
     {
      "bindingKey": "gate-api.pipelinerun.finished",
      "match": {
-      "subject.content.outcome": "failure"
+      "subject.content.outcome": "failure",
+      "subject.content.pipelineName": "build"
+     },
+     "maxPerHour": 4,
+     "source": "glidepath",
+     "type": "event"
+    },
+    {
+     "bindingKey": "gate-api.pipelinerun.finished",
+     "match": {
+      "subject.content.outcome": "failure",
+      "subject.content.pipelineName": "test"
+     },
+     "maxPerHour": 4,
+     "source": "glidepath",
+     "type": "event"
+    },
+    {
+     "bindingKey": "gate-api.pipelinerun.finished",
+     "match": {
+      "subject.content.outcome": "failure",
+      "subject.content.pipelineName": "deploy"
+     },
+     "maxPerHour": 4,
+     "source": "glidepath",
+     "type": "event"
+    },
+    {
+     "bindingKey": "gate-api.pipelinerun.finished",
+     "match": {
+      "subject.content.outcome": "failure",
+      "subject.content.pipelineName": "release"
      },
      "maxPerHour": 4,
      "source": "glidepath",

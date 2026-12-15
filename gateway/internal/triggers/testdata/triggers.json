@@ -813,11 +813,7 @@
     "strict-agent/recent/launched": 1.0,
     "strict-agent/reconcile/deduped": 1.0,
     "strict-agent/stream/braked": 3.0,
-    "strict-agent/stream/launched": 2.0,
-    "triage-agent/recent/launched": 1.0,
-    "triage-agent/reconcile/deduped": 1.0,
-    "triage-agent/stream/braked": 1.0,
-    "triage-agent/stream/launched": 4.0
+    "strict-agent/stream/launched": 2.0
    }
   },
   "events": [
@@ -837,13 +833,6 @@
       "result": "launched",
       "run": "r-000002",
       "session": "s-000002",
-      "via": "stream"
-     },
-     {
-      "agent": "triage-agent",
-      "result": "launched",
-      "run": "r-000003",
-      "session": "s-000003",
       "via": "stream"
      }
     ],
@@ -865,8 +854,8 @@
      {
       "agent": "any-agent",
       "result": "launched",
-      "run": "r-000004",
-      "session": "s-000004",
+      "run": "r-000003",
+      "session": "s-000003",
       "via": "stream"
      }
     ],
@@ -888,22 +877,15 @@
      {
       "agent": "any-agent",
       "result": "launched",
-      "run": "r-000005",
-      "session": "s-000005",
+      "run": "r-000004",
+      "session": "s-000004",
       "via": "stream"
      },
      {
       "agent": "strict-agent",
       "result": "launched",
-      "run": "r-000006",
-      "session": "s-000006",
-      "via": "stream"
-     },
-     {
-      "agent": "triage-agent",
-      "result": "launched",
-      "run": "r-000007",
-      "session": "s-000007",
+      "run": "r-000005",
+      "session": "s-000005",
       "via": "stream"
      }
     ],
@@ -925,20 +907,13 @@
      {
       "agent": "any-agent",
       "result": "launched",
-      "run": "r-000008",
-      "session": "s-000008",
+      "run": "r-000006",
+      "session": "s-000006",
       "via": "stream"
      },
      {
       "agent": "strict-agent",
       "result": "braked",
-      "via": "stream"
-     },
-     {
-      "agent": "triage-agent",
-      "result": "launched",
-      "run": "r-000009",
-      "session": "s-000009",
       "via": "stream"
      }
     ],
@@ -960,8 +935,8 @@
      {
       "agent": "any-agent",
       "result": "launched",
-      "run": "r-000010",
-      "session": "s-000010",
+      "run": "r-000007",
+      "session": "s-000007",
       "via": "stream"
      }
     ],
@@ -990,13 +965,6 @@
       "agent": "strict-agent",
       "result": "braked",
       "via": "stream"
-     },
-     {
-      "agent": "triage-agent",
-      "result": "launched",
-      "run": "r-000011",
-      "session": "s-000011",
-      "via": "stream"
      }
     ],
     "received_at": "2026-09-26T11:59:00+00:00",
@@ -1023,11 +991,6 @@
       "agent": "strict-agent",
       "result": "braked",
       "via": "stream"
-     },
-     {
-      "agent": "triage-agent",
-      "result": "braked",
-      "via": "stream"
      }
     ],
     "received_at": "2026-09-26T11:59:00+00:00",
@@ -1048,22 +1011,15 @@
      {
       "agent": "any-agent",
       "result": "launched",
-      "run": "r-000012",
-      "session": "s-000012",
+      "run": "r-000008",
+      "session": "s-000008",
       "via": "recent"
      },
      {
       "agent": "strict-agent",
       "result": "launched",
-      "run": "r-000013",
-      "session": "s-000013",
-      "via": "recent"
-     },
-     {
-      "agent": "triage-agent",
-      "result": "launched",
-      "run": "r-000014",
-      "session": "s-000014",
+      "run": "r-000009",
+      "session": "s-000009",
       "via": "recent"
      }
     ],
@@ -1101,12 +1057,7 @@
    "s-000006",
    "s-000007",
    "s-000008",
-   "s-000009",
-   "s-000010",
-   "s-000011",
-   "s-000012",
-   "s-000013",
-   "s-000014"
+   "s-000009"
   ],
   "opens": [
    [
@@ -1118,11 +1069,6 @@
     "strict-agent",
     "glidepath:e1",
     "t-dd1178c0ea8e"
-   ],
-   [
-    "triage-agent",
-    "glidepath:e1",
-    "t-d513502ac95b"
    ],
    [
     "any-agent",
@@ -1140,19 +1086,9 @@
     "t-2575dd138181"
    ],
    [
-    "triage-agent",
-    "glidepath:e3",
-    "t-31316abd4526"
-   ],
-   [
     "any-agent",
     "glidepath:e4",
     "t-8903d5b915c2"
-   ],
-   [
-    "triage-agent",
-    "glidepath:e4",
-    "t-4d522a08fabc"
    ],
    [
     "any-agent",
@@ -1165,11 +1101,6 @@
     "t-0fb56d97706c"
    ],
    [
-    "triage-agent",
-    "glidepath:e6",
-    "t-6e4e19a7b0a4"
-   ],
-   [
     "any-agent",
     "glidepath:e8",
     "t-96ee6dbdd48c"
@@ -1178,11 +1109,6 @@
     "strict-agent",
     "glidepath:e8",
     "t-ca0db2fe35f5"
-   ],
-   [
-    "triage-agent",
-    "glidepath:e8",
-    "t-93c3176ac1b7"
    ]
   ],
   "rows": [
@@ -1201,8 +1127,8 @@
     "claimed_at": "2026-09-26T12:00:01+00:00",
     "event_id": "e2",
     "key": "gate-api.pipelinerun.finished/pr-2",
-    "run": "r-000004",
-    "session": "s-000004",
+    "run": "r-000003",
+    "session": "s-000003",
     "state": "launched",
     "via": "stream"
    },
@@ -1211,8 +1137,8 @@
     "claimed_at": "2026-09-26T12:00:02+00:00",
     "event_id": "e3",
     "key": "gate-api.pipelinerun.finished/pr-3",
-    "run": "r-000005",
-    "session": "s-000005",
+    "run": "r-000004",
+    "session": "s-000004",
     "state": "launched",
     "via": "stream"
    },
@@ -1221,8 +1147,8 @@
     "claimed_at": "2026-09-26T12:00:03+00:00",
     "event_id": "e4",
     "key": "gate-api.pipelinerun.finished/pr-4",
-    "run": "r-000008",
-    "session": "s-000008",
+    "run": "r-000006",
+    "session": "s-000006",
     "state": "launched",
     "via": "stream"
    },
@@ -1251,8 +1177,8 @@
     "claimed_at": "2026-09-26T13:01:40+00:00",
     "event_id": "e8",
     "key": "gate-api.pipelinerun.finished/pr-8",
-    "run": "r-000012",
-    "session": "s-000012",
+    "run": "r-000008",
+    "session": "s-000008",
     "state": "launched",
     "via": "recent"
    },
@@ -1261,8 +1187,8 @@
     "claimed_at": "2026-09-26T12:00:05+00:00",
     "event_id": "e5",
     "key": "other.pipelinerun.finished/pr-5",
-    "run": "r-000010",
-    "session": "s-000010",
+    "run": "r-000007",
+    "session": "s-000007",
     "state": "launched",
     "via": "stream"
    },
@@ -1281,8 +1207,8 @@
     "claimed_at": "2026-09-26T12:00:02+00:00",
     "event_id": "e3",
     "key": "gate-api.pipelinerun.finished/pr-3",
-    "run": "r-000006",
-    "session": "s-000006",
+    "run": "r-000005",
+    "session": "s-000005",
     "state": "launched",
     "via": "stream"
    },
@@ -1321,68 +1247,8 @@
     "claimed_at": "2026-09-26T13:01:40+00:00",
     "event_id": "e8",
     "key": "gate-api.pipelinerun.finished/pr-8",
-    "run": "r-000013",
-    "session": "s-000013",
-    "state": "launched",
-    "via": "recent"
-   },
-   {
-    "agent": "triage-agent",
-    "claimed_at": "2026-09-26T12:00:00+00:00",
-    "event_id": "e1",
-    "key": "gate-api.pipelinerun.finished/pr-1",
-    "run": "r-000003",
-    "session": "s-000003",
-    "state": "launched",
-    "via": "stream"
-   },
-   {
-    "agent": "triage-agent",
-    "claimed_at": "2026-09-26T12:00:02+00:00",
-    "event_id": "e3",
-    "key": "gate-api.pipelinerun.finished/pr-3",
-    "run": "r-000007",
-    "session": "s-000007",
-    "state": "launched",
-    "via": "stream"
-   },
-   {
-    "agent": "triage-agent",
-    "claimed_at": "2026-09-26T12:00:03+00:00",
-    "event_id": "e4",
-    "key": "gate-api.pipelinerun.finished/pr-4",
     "run": "r-000009",
     "session": "s-000009",
-    "state": "launched",
-    "via": "stream"
-   },
-   {
-    "agent": "triage-agent",
-    "claimed_at": "2026-09-26T12:00:06+00:00",
-    "event_id": "e6",
-    "key": "gate-api.pipelinerun.finished/pr-6",
-    "run": "r-000011",
-    "session": "s-000011",
-    "state": "launched",
-    "via": "stream"
-   },
-   {
-    "agent": "triage-agent",
-    "claimed_at": "2026-09-26T12:00:07+00:00",
-    "event_id": "e7",
-    "key": "gate-api.pipelinerun.finished/pr-7",
-    "run": null,
-    "session": null,
-    "state": "braked",
-    "via": "stream"
-   },
-   {
-    "agent": "triage-agent",
-    "claimed_at": "2026-09-26T13:01:40+00:00",
-    "event_id": "e8",
-    "key": "gate-api.pipelinerun.finished/pr-8",
-    "run": "r-000014",
-    "session": "s-000014",
     "state": "launched",
     "via": "recent"
    }
@@ -1405,14 +1271,6 @@
       "result": "launched",
       "run": "r-000002",
       "session": "s-000002",
-      "via": "stream"
-     },
-     {
-      "agent": "triage-agent",
-      "new": true,
-      "result": "launched",
-      "run": "r-000003",
-      "session": "s-000003",
       "via": "stream"
      }
     ],
@@ -1464,8 +1322,8 @@
       "agent": "any-agent",
       "new": true,
       "result": "launched",
-      "run": "r-000004",
-      "session": "s-000004",
+      "run": "r-000003",
+      "session": "s-000003",
       "via": "stream"
      }
     ],
@@ -1495,24 +1353,16 @@
       "agent": "any-agent",
       "new": true,
       "result": "launched",
-      "run": "r-000005",
-      "session": "s-000005",
+      "run": "r-000004",
+      "session": "s-000004",
       "via": "stream"
      },
      {
       "agent": "strict-agent",
       "new": true,
       "result": "launched",
-      "run": "r-000006",
-      "session": "s-000006",
-      "via": "stream"
-     },
-     {
-      "agent": "triage-agent",
-      "new": true,
-      "result": "launched",
-      "run": "r-000007",
-      "session": "s-000007",
+      "run": "r-000005",
+      "session": "s-000005",
       "via": "stream"
      }
     ],
@@ -1542,22 +1392,14 @@
       "agent": "any-agent",
       "new": true,
       "result": "launched",
-      "run": "r-000008",
-      "session": "s-000008",
+      "run": "r-000006",
+      "session": "s-000006",
       "via": "stream"
      },
      {
       "agent": "strict-agent",
       "new": true,
       "result": "braked",
-      "via": "stream"
-     },
-     {
-      "agent": "triage-agent",
-      "new": true,
-      "result": "launched",
-      "run": "r-000009",
-      "session": "s-000009",
       "via": "stream"
      }
     ],
@@ -1600,15 +1442,6 @@
       "run": "r-000002",
       "session": "s-000002",
       "via": "reconcile"
-     },
-     {
-      "agent": "triage-agent",
-      "new": false,
-      "replay": false,
-      "result": "deduped",
-      "run": "r-000003",
-      "session": "s-000003",
-      "via": "reconcile"
      }
     ],
     "envelope": {
@@ -1637,8 +1470,8 @@
       "agent": "any-agent",
       "new": true,
       "result": "launched",
-      "run": "r-000010",
-      "session": "s-000010",
+      "run": "r-000007",
+      "session": "s-000007",
       "via": "stream"
      }
     ],
@@ -1676,14 +1509,6 @@
       "new": true,
       "result": "braked",
       "via": "stream"
-     },
-     {
-      "agent": "triage-agent",
-      "new": true,
-      "result": "launched",
-      "run": "r-000011",
-      "session": "s-000011",
-      "via": "stream"
      }
     ],
     "envelope": {
@@ -1719,12 +1544,6 @@
       "new": true,
       "result": "braked",
       "via": "stream"
-     },
-     {
-      "agent": "triage-agent",
-      "new": true,
-      "result": "braked",
-      "via": "stream"
      }
     ],
     "envelope": {
@@ -1753,24 +1572,16 @@
       "agent": "any-agent",
       "new": true,
       "result": "launched",
-      "run": "r-000012",
-      "session": "s-000012",
+      "run": "r-000008",
+      "session": "s-000008",
       "via": "recent"
      },
      {
       "agent": "strict-agent",
       "new": true,
       "result": "launched",
-      "run": "r-000013",
-      "session": "s-000013",
-      "via": "recent"
-     },
-     {
-      "agent": "triage-agent",
-      "new": true,
-      "result": "launched",
-      "run": "r-000014",
-      "session": "s-000014",
+      "run": "r-000009",
+      "session": "s-000009",
       "via": "recent"
      }
     ],
