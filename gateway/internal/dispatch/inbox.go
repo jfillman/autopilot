@@ -62,12 +62,14 @@ type HumanRequest struct {
 	Options     []string
 	CreatedAt   time.Time
 	ExpiresAt   time.Time
-	Status      string // pending | answered (expired is computed)
+	Status      string // pending | answered | closed (Start only: a person ended the run that asked); expired is computed
 	Answer      *string
 	AnsweredBy  *string
 	AnsweredVia *string // the delegate a person answered through, or nil
 	AnsweredAt  *time.Time
 	Extra       map[string]any
+	// Start is set on a question whose answer starts the agent's next run (answers.go); nil for every other, which behaves as before.
+	Start *AnswerStart
 }
 
 // State is the request's state at now: pending becomes expired at its deadline.
@@ -112,6 +114,9 @@ func (r *HumanRequest) Record() map[string]any {
 		extra = map[string]any{}
 	}
 	m["extra"] = extra
+	if r.Start != nil {
+		m["start"] = r.Start
+	}
 	return m
 }
 
@@ -176,6 +181,11 @@ func HumanRequestFromRecord(m map[string]any) (*HumanRequest, error) {
 	if e, ok := m["extra"].(map[string]any); ok {
 		r.Extra = e
 	}
+	if m["start"] != nil {
+		if r.Start, err = answerStartFrom(m["start"]); err != nil {
+			return nil, err
+		}
+	}
 	return r, nil
 }
 
@@ -211,6 +221,10 @@ type MemoryInbox struct {
 func cloneRequest(r *HumanRequest) *HumanRequest {
 	c := *r
 	c.Options = append([]string(nil), r.Options...)
+	if r.Start != nil {
+		st := *r.Start
+		c.Start = &st
+	}
 	return &c
 }
 
@@ -345,6 +359,10 @@ func MayAnswer(r *HumanRequest, person string, groups map[string]bool) bool {
 // CheckAnswer validates an answer to a request at now (inbox.check_answer) and returns it trimmed.
 func CheckAnswer(r *HumanRequest, answer any, now time.Time) (string, error) {
 	switch state := r.State(now); {
+	case state == "expired" && r.Start != nil:
+		return "", &InboxError{"HR-EXPIRED", "this question is no longer kept: it expired", "Start the agent yourself if you still want it to continue.", 410}
+	case state == "closed":
+		return "", errQuestionClosed()
 	case state == "expired":
 		return "", &InboxError{"HR-EXPIRED", "this request expired with its session", "The agent is gone; nothing to answer.", 410}
 	case state != "pending":
@@ -412,18 +430,37 @@ func (g *Gateway) humanRequest(ctx context.Context, s *session.Session, a map[st
 	}
 	r := &HumanRequest{ID: newRequestID(), TaskID: task, Session: id, Agent: agent, Owner: principal, Group: group, Question: question,
 		Options: options, CreatedAt: now, ExpiresAt: expires, Status: "pending"}
+	hint := "Not answered yet. Read the answer with human.request.get whenever you choose; this call does not wait."
+	if g.Answers != nil {
+		defer g.LockStart(id)() // until the question is saved: a person ending this session closes it, or it is refused here
+	}
+	start, keep, err := g.armStart(ctx, s)
+	if err != nil {
+		return nil, err
+	}
+	if start != nil {
+		by, err := g.AskingSession(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if by.PersonEnded {
+			return nil, &core.Denied{Rule: "HR-CLOSED", Message: "a person ended or froze this run, so it asks nothing more", Hint: "Stop."}
+		}
+		r.Start, r.ExpiresAt = start, now.Add(keep)
+		hint += " You may finish now: if your run has ended without reading the answer, the answer starts your next run in this task."
+	}
 	if err := g.Inbox.Add(ctx, r); err != nil {
 		return nil, err
 	}
 	return map[string]any{"request": r.ID, "status": "pending", "expires_at": PyIso(r.ExpiresAt),
-		"hint": "Not answered yet. Read the answer with human.request.get whenever you choose; this call does not wait."}, nil
+		"hint": hint}, nil
 }
 
 func (g *Gateway) humanGet(ctx context.Context, s *session.Session, a map[string]any) (any, error) {
 	rid, _ := a["request"].(string)
 	var r *HumanRequest
+	var err error
 	if requestID.MatchString(rid) {
-		var err error
 		if r, err = g.Inbox.Get(ctx, rid); err != nil {
 			return nil, err
 		}
@@ -433,6 +470,11 @@ func (g *Gateway) humanGet(ctx context.Context, s *session.Session, a map[string
 	s.Unlock()
 	if r == nil || r.TaskID != task {
 		return nil, &core.Denied{Rule: "HR-UNKNOWN", Message: fmt.Sprintf("no request %s in this task", pyRepr(a["request"])), Hint: "Pass an id human.request returned."}
+	}
+	if r.Start != nil && r.Session == s.ID {
+		if r, err = g.readByAsker(ctx, r); err != nil {
+			return nil, err
+		}
 	}
 	return r.View(g.Now()), nil
 }
@@ -474,11 +516,7 @@ func (g *Gateway) HumanRequests(ctx context.Context, token, onBehalfOf string) (
 	if err != nil {
 		return nil, err
 	}
-	out := []map[string]any{}
-	for _, r := range pending {
-		out = append(out, r.View(now))
-	}
-	return out, nil
+	return g.viewsWithStart(ctx, now, pending)
 }
 
 // answerLocks serialize the answering of one request: two people answering at once give one answer and one refusal.
@@ -568,30 +606,63 @@ func (a *answerRecords) forget(id string) {
 // read, checked, recorded and saved (a failed save is retried without a second record, see answerRecords) under a lock of its own and read again under it, so two answers racing for one request give
 // one answer (the second is HR-ANSWERED) and one record. A request that is not the person's to answer is "no such request for
 // you", the same answer as one that does not exist.
+//
+// When the question's answer starts the agent's next run (answers.go), the run is started, or why it is not is found out, before this
+// returns, for as long as StartWait; the answer stands either way, and "start" in what is returned says how it went.
 func (g *Gateway) HumanAnswer(ctx context.Context, token, id string, answer any, onBehalfOf string) (map[string]any, error) {
+	out, asking, err := g.humanAnswer(ctx, token, id, answer, onBehalfOf)
+	if err != nil || asking == "" {
+		return out, err
+	}
+	out["start"] = g.afterAnswer(ctx, asking, id)
+	return out, nil
+}
+
+// humanAnswer saves the answer; asking is the session that asked when the answer may start a run, else "".
+func (g *Gateway) humanAnswer(ctx context.Context, token, id string, answer any, onBehalfOf string) (out map[string]any, asking string, err error) {
 	person, via, err := g.Person(ctx, token, onBehalfOf)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if g.Inbox == nil {
-		return nil, &InboxError{"HR-OFF", "this deployment has no human inbox", "", 404}
+		return nil, "", &InboxError{"HR-OFF", "this deployment has no human inbox", "", 404}
 	}
 	unknown := &InboxError{"HR-UNKNOWN", "no such request for you", "", 404}
 	if !requestID.MatchString(id) {
-		return nil, unknown
+		return nil, "", unknown
 	}
 	defer g.answers.lock(id)()
 	r, err := g.Inbox.Get(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if r == nil || !MayAnswer(r, person, g.groupsOf(ctx, person)) {
-		return nil, unknown
+		return nil, "", unknown
+	}
+	if r.Start != nil {
+		// The answer, the asking run's reads and the decision to start a run are one at a time per asking session.
+		defer g.LockStart(r.Session)()
+		if r, err = g.Inbox.Get(ctx, id); err != nil {
+			return nil, "", err
+		}
+		if r == nil || r.Start == nil {
+			return nil, "", unknown
+		}
+		if r.Status == "pending" {
+			by, aerr := g.AskingSession(ctx, r.Session)
+			if aerr != nil {
+				return nil, "", aerr
+			}
+			if by.PersonEnded { // its questions are being closed, or a crash left them open
+				return nil, "", errQuestionClosed()
+			}
+		}
+		asking = r.Session
 	}
 	now := g.Now()
 	text, err := CheckAnswer(r, answer, now)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	fields := map[string]any{"task_id": r.TaskID, "session": r.Session, "principal": person, "agent": r.Agent, "decision": "allow",
 		"target": r.ID, "args_sha256": core.ArgsDigest(map[string]any{"answer": text}), "result": "answered" + viaSuffix(via)}
@@ -609,9 +680,9 @@ func (g *Gateway) HumanAnswer(ctx context.Context, token, id string, answer any,
 		if rerr != nil {
 			var un *core.Unreachable
 			if errors.As(rerr, &un) {
-				return nil, &InboxError{un.Rule(), "Clearance is unreachable: the answer was not recorded, so it is not given", "Answer again in a minute.", 503}
+				return nil, "", &InboxError{un.Rule(), "Clearance is unreachable: the answer was not recorded, so it is not given", "Answer again in a minute.", 503}
 			}
-			return nil, rerr
+			return nil, "", rerr
 		}
 		g.recorded.put(id, fields, seq)
 	}
@@ -622,12 +693,12 @@ func (g *Gateway) HumanAnswer(ctx context.Context, token, id string, answer any,
 		r.AnsweredVia = nil
 	}
 	if err := g.Inbox.Save(ctx, r); err != nil {
-		return nil, err // the record stays remembered: the retry reuses it
+		return nil, "", err // the record stays remembered: the retry reuses it
 	}
 	g.recorded.forget(id)
-	out := r.View(now)
+	out = r.View(now)
 	out["audit_seq"] = nilSeq(seq)
-	return out, nil
+	return out, asking, nil
 }
 
 func viaSuffix(via string) string {

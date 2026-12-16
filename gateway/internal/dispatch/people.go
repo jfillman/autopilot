@@ -369,7 +369,7 @@ func (g *Gateway) FreezeSession(ctx context.Context, token, sessionID string, re
 	if err != nil {
 		return nil, err
 	}
-	why := fmt.Sprintf("frozen by %s: %s", person, text)
+	why := frozenBy + person + ": " + text
 	s.Lock()
 	switch {
 	case s.Closed:
@@ -388,6 +388,7 @@ func (g *Gateway) FreezeSession(ctx context.Context, token, sessionID string, re
 	s.Unlock()
 	g.Store.TripTree(s.ID, why) // its children: "parent tripped: ..."
 	g.flush(ctx, append([]*session.Session{s}, g.sessionsOf(g.descendants(s))...)...)
+	g.closeQuestions(ctx, s.ID)
 	rec := g.personRecord(ctx, person, via, "session.freeze", s, agent, s.ID, map[string]any{"reason": text}, "frozen: "+text)
 	return map[string]any{"session": s.ID, "agent": agent, "tripped": true, "trip_reason": reasonOut, "audit_seq": nilSeq(rec)}, nil
 }
@@ -451,6 +452,7 @@ func (g *Gateway) EndSession(ctx context.Context, token, sessionID string, reaso
 		return nil, &ControlError{"CT-CLOSED", "this session is already closed", "", 409}
 	}
 	g.flush(ctx, touched...)
+	g.closeQuestions(ctx, s.ID)
 	rec := g.personRecord(ctx, person, via, "session.end", s, agent, s.ID, map[string]any{"reason": text}, "ended: "+text)
 	return map[string]any{"session": s.ID, "agent": agent, "closed": true, "audit_seq": nilSeq(rec)}, nil
 }

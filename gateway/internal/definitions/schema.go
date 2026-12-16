@@ -41,6 +41,7 @@ func mustSchema() *OMap {
 	if !ok {
 		panic("the definition schema is not an object")
 	}
+	withAnswerTrigger(root)
 	checkKeywords(root)
 	return root
 }

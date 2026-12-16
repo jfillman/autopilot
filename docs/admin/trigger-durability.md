@@ -29,6 +29,7 @@ glidepath-api to change.
 | A `pipelinerun.*` event | `<routingKey>/<subject id>`, e.g. `gate-api.pipelinerun.finished/gate-api-push-abc12` | The routing key and the CDEvent subject id (the PipelineRun's name) are both in glidepath-api's documented envelope, and a run record gives the same pair. The stream and the sweep agree on "this run's finished event" without knowing how glidepath-api forms event ids. Two events for one PipelineRun launch once. |
 | Any other Glidepath event | `event:<id>` | glidepath-api's id, the same on every replica |
 | An interval slot | `slot:<every>:<n>` | the UTC-aligned slot number (`scheduler.slot_of`) |
+| A person's answer (Go gateway) | `answer:<asking session>` | One run for all the answers to one session's questions. The row carries the new session's id from the claim on, and the task's round counter is raised with it ([go-gateway.md](go-gateway.md), the `answer` trigger) |
 
 `state` is the decision: `launched`, `deduped` (Gateway.open_triggered found the task's run still live), `braked`
 (over `maxPerHour`), `held` (a person's hold, R024), `refused`, `launch-failed`, `missed` (a slot), or `claimed` while
@@ -36,11 +37,12 @@ it is being made. Every decision is final: a braked or held event is never launc
 `claimed` (the process died between claim and decision) is taken again by the next process at once (one writer holds
 the database, so a claim older than the process is an orphan) or after 5 minutes; if its run had in fact started and
 is still live, the open is answered as a dedupe. `via` says which path claimed it: `stream`, `recent` (the start-up
-catch-up), `reconcile`, `schedule` (`rabbitmq` is reserved). Rows are kept 30 days; the sweep prunes them on every pass, and the scheduler once an hour (schedules can run
+catch-up), `reconcile`, `schedule`, `answer` (`rabbitmq` is reserved). Rows are kept 30 days; the sweep prunes them on every pass, and the scheduler once an hour (schedules can run
 without the sweep).
 
 The AgentRun's task id is a hash of the agent and the key (`triggers.event_task_id`), so a live duplicate is also
-caught by the gateway's own dedupe.
+caught by the gateway's own dedupe. A run started by a person's answer is the exception: its key is `answer:<asking session>`, and it
+keeps the task id of the session that asked, so look for it under that task.
 
 ## The cursor and the catch-up
 

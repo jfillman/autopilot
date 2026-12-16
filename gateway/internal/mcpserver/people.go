@@ -132,6 +132,10 @@ func addPeopleRoutes(mux *http.ServeMux, g *dispatch.Gateway) {
 		out, err := g.HumanRequests(r.Context(), token, who)
 		return out, 0, err
 	}))
+	mux.HandleFunc("GET /v1/human/requests/{request_id}", people(g, func(w http.ResponseWriter, r *http.Request, token, who string) (any, int, error) {
+		out, err := g.HumanRequestFor(r.Context(), token, r.PathValue("request_id"), who)
+		return out, 0, err
+	}))
 	mux.HandleFunc("POST /v1/human/requests/{request_id}/answer", people(g, func(w http.ResponseWriter, r *http.Request, token, who string) (any, int, error) {
 		body, empty, ok := readBody(w, r)
 		if !ok {

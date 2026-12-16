@@ -45,12 +45,14 @@ make it public once, or give the cluster a pull secret. Pin the deployment by ta
 ## The database
 
 The Go gateway uses the Python gateway's database (`autopilot-pg`, the `gateway_*` tables): same tables, same advisory lock, either implementation
-reads the other's rows. Three things are Go's own, all additive:
+reads the other's rows. Four things are Go's own, all additive:
 
 - three columns on `gateway_trigger_launches` (`failures`, `first_failed_at`, `last_failed_at`), added by `serve` and `migrate`
   (`ADD COLUMN IF NOT EXISTS`, with defaults, so Python's statements are unaffected);
 - seven indexes: six the read API's queries need and one (`gateway_outbox_refused`, a partial index on `gateway_outbox (created_at, id) WHERE state = 'refused'`) the Preflight score's outbox guard reads under a lock (below);
-- a read-only role for `api`.
+- a read-only role for `api`;
+- for the `answer` trigger (I-121): the table `gateway_task_rounds`, and `answer` among the values of `gateway_trigger_launches.via`. `serve` makes both
+  at start, and so does `migrate`, so this one needs no `migrate` step of its own. `api` does not read the table.
 
 ### `autopilot-gateway migrate`
 
@@ -233,7 +235,8 @@ Before: a `gateway-go-v*` tag was pushed by the owner and the workflow is green;
 
 ### Rollback
 
-Set `autopilot.gateway.implementation: python`, render, merge, sync. The Python image is still pinned in the same values, and nothing about
+First remove the `answer` trigger from every definition that has one: the Python gateway, and a Go gateway older than the trigger, refuse such
+a definition. Then set `autopilot.gateway.implementation: python`, render, merge, sync. The Python image is still pinned in the same values, and nothing about
 the database has to be undone. What the Go gateway may have written that the Python one must tolerate, and why it does:
 
 | Go-written state | Python tolerance |

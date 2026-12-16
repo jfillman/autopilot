@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -117,7 +118,7 @@ func TestThePeopleRoutes(t *testing.T) {
 	for _, c := range []struct{ method, path, body string }{
 		{"POST", "/v1/sessions/s-0000a1/freeze", `{"reason":"x"}`}, {"POST", "/v1/sessions/s-0000a1/end", `{"reason":"x"}`},
 		{"POST", "/v1/agents/triage-agent/hold", `{"reason":"x"}`}, {"DELETE", "/v1/agents/triage-agent/hold", ``},
-		{"POST", "/v1/agents/coding-agent/runs", `{"input":"x"}`}, {"GET", "/v1/human/requests", ``},
+		{"POST", "/v1/agents/coding-agent/runs", `{"input":"x"}`}, {"GET", "/v1/human/requests", ``}, {"GET", "/v1/human/requests/h-000000000001", ``},
 		{"POST", "/v1/human/requests/h-000000000001/answer", `{"answer":"x"}`}, {"POST", "/v1/preflight/score", `{}`},
 	} {
 		for _, on := range []string{"", "user:root", "user:alice"} {
@@ -190,6 +191,20 @@ func TestThePeopleRoutes(t *testing.T) {
 	}
 	if code, _, raw := do(t, srv, "GET", "/v1/human/requests", "alice", "", ``); code != 200 || !strings.Contains(raw, `"h-000000000001"`) {
 		t.Fatalf("%d %q", code, raw)
+	}
+	// one question, for a person who may answer it; `start` only when its answer starts a run
+	_ = inbox.Add(context.Background(), &dispatch.HumanRequest{ID: "h-000000000002", TaskID: "t-0000a1", Session: "s-0000a1", Agent: "coding-agent", Owner: "user:alice",
+		Question: "go?", CreatedAt: time.Now().UTC(), ExpiresAt: time.Now().UTC().Add(time.Hour), Status: "answered",
+		Start: &dispatch.AnswerStart{Input: "the task", Round: 3, MaxRounds: 10, State: "started", Session: "s-new", Run: "r-new"}})
+	if code, m, _ := do(t, srv, "GET", "/v1/human/requests/h-000000000002", "bob", "", ``); code != 404 || m["rule"] != "HR-UNKNOWN" {
+		t.Fatalf("%d %v", code, m)
+	}
+	if code, m, _ := do(t, srv, "GET", "/v1/human/requests/h-000000000001", "alice", "", ``); code != 200 || m["status"] != "pending" || m["start"] != nil {
+		t.Fatalf("%d %v", code, m)
+	}
+	if code, m, _ := do(t, srv, "GET", "/v1/human/requests/h-000000000002", "alice", "", ``); code != 200 || fmt.Sprint(m["start"]) !=
+		"map[input:the task max_rounds:10 message:<nil> reason:<nil> round:3 run:r-new session:s-new state:started]" {
+		t.Fatalf("%d %v", code, m)
 	}
 	if code, m, _ := do(t, srv, "POST", "/v1/human/requests/h-000000000001/answer", "alice", "", ``); code != 400 || m["error"] != "the body is not JSON" {
 		t.Fatalf("%d %v", code, m)
