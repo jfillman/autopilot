@@ -6,7 +6,9 @@ every `glidepath.*` tool, `repo.file.get`, `repo.pr.open`, `repo.pr.open_upper`,
 the Agent XR loader, the schema, the publish to the core) and the Airframe tools (A-9 S5c, 2026-11-15: `airframe.*`, `xr.request`) are in, on top of the first
 slice and the catch-up (S0). Deployed: hangar-dev has served it since the hard cutover of 2026-11-15** ([go-gateway-release.md](go-gateway-release.md)).
 The Python gateway's image (the repo's old `Dockerfile`, `gateway-image.yaml`) and its drift guard (`gateway/PORTED.json`) are removed; its
-code (`src/autopilot`) stays only as the reference the generated fixtures below are driven from. This page says what the Go gateway (`gateway/`) does,
+code (`src/autopilot`) stays only as a frozen reference. Through `tools/gen_gateway_*.py` it still writes these files under `gateway/internal/`:
+`tools/registry.json`, `pgstate/schema.sql`, `readapi/contract.json`, the schema and contract copies in `airframe/` and `definitions/`, and the
+fixtures in each package's `testdata/`. CI runs the generators with `--check` and fails when a committed file differs, so neither side can change alone. This page says what the Go gateway (`gateway/`) does,
 how it was proven equal to the Python one, and what is left.
 
 ## What it is

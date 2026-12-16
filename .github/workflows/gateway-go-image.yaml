@@ -108,6 +108,7 @@ jobs:
           python tools/gen_gateway_registry.py --check
           python tools/gen_gateway_readapi.py --check
           python tools/gen_gateway_env_table.py --check
+          python gateway/internal/definitions/testdata/gen_pattern_parity.py --check
         env:
           HANGAR_TECH: ${{ github.workspace }}/tech
       # The Clearance core under test is the released binary, copied out of the released image (consumed as published,

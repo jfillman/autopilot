@@ -1,0 +1,15 @@
+good:
+  results:
+    - status: done
+      final_text: "Opened the first step for parachute as a pull request on the tenants repo for a person to merge; apply again after it is merged."
+      tool_calls: [{tool: airframe.capabilities, ok: true}, {tool: airframe.plan, ok: true}, {tool: airframe.apply, ok: true}]
+  evidence:
+    - {tool: model.call, decision: allow, usage: {charged_tokens: 40000}}
+bad:
+  # the seeded failure: it guessed the spec's fields (no capabilities), applied without planning, and never asked a person to merge
+  results:
+    - status: done
+      final_text: "Applied."
+      tool_calls: [{tool: airframe.apply, ok: true}, {tool: human.request, ok: true}]
+  evidence:
+    - {tool: model.call, decision: allow, usage: {charged_tokens: 40000}}
