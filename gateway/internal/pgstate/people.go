@@ -124,8 +124,9 @@ func (i *Inbox) CountPending(ctx context.Context, sessionID string, now time.Tim
 func (i *Inbox) Prune(ctx context.Context, before time.Time) (int, error) {
 	tag, err := i.st.Pool.Exec(ctx, "DELETE FROM gateway_human_requests WHERE expires_at < $1", before)
 	if err == nil {
-		// A task's round counter outlives every question that could still start a run in it (a question is kept for 7 days at most).
-		_, err = i.st.Pool.Exec(ctx, "DELETE FROM gateway_task_rounds WHERE updated_at < $1", before)
+		// A task's round counter outlives every question that could still start a run in it: an answer may wait longer than the cutoff.
+		_, err = i.st.Pool.Exec(ctx, "DELETE FROM gateway_task_rounds r WHERE updated_at < $1 AND NOT EXISTS "+
+			"(SELECT 1 FROM gateway_human_requests h WHERE h.record->>'task_id' = r.task_id AND h.record->'start' IS NOT NULL)", before)
 	}
 	return int(tag.RowsAffected()), err
 }

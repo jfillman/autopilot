@@ -55,6 +55,7 @@ func TestTheAnswerTrigger(t *testing.T) {
 	for _, c := range []struct{ agent, triggers, says string }{
 		{"parachute", "[{type: answer, keepFor: 8d}]", "at most 7d"},
 		{"parachute", "[{type: answer, keepFor: 169h}]", "at most 7d"},
+		{"parachute", "[{type: answer, keepFor: 213504d}]", "at most 7d"}, // overflows a duration to 25 minutes
 		{"parachute", "[{type: answer, keepFor: 0h}]", "more than 0"},
 		{"parachute", "[{type: answer, keepFor: 99999999999999999999d}]", "at most 7d"},
 		{"parachute", "[{type: answer, keepFor: 72}]", "triggers/0"},

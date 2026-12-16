@@ -235,7 +235,8 @@ Before: a `gateway-go-v*` tag was pushed by the owner and the workflow is green;
 
 ### Rollback
 
-Set `autopilot.gateway.implementation: python`, render, merge, sync. The Python image is still pinned in the same values, and nothing about
+First remove the `answer` trigger from every definition that has one: the Python gateway, and a Go gateway older than the trigger, refuse such
+a definition. Then set `autopilot.gateway.implementation: python`, render, merge, sync. The Python image is still pinned in the same values, and nothing about
 the database has to be undone. What the Go gateway may have written that the Python one must tolerate, and why it does:
 
 | Go-written state | Python tolerance |

@@ -70,10 +70,11 @@ func answerTrigger(keepFor *string, maxRounds *int) (Trigger, error) {
 		for _, c := range m[1] {
 			n = n*10 + int(c-'0')
 		}
-		t.KeepFor = time.Duration(n) * map[string]time.Duration{"m": time.Minute, "h": time.Hour, "d": 24 * time.Hour}[m[2]]
-		if t.KeepFor <= 0 || t.KeepFor > MaxKeepFor {
+		unit := map[string]time.Duration{"m": time.Minute, "h": time.Hour, "d": 24 * time.Hour}[m[2]]
+		if n < 1 || n > int(MaxKeepFor/unit) { // before the multiplication, which can overflow into the range
 			return t, fmt.Errorf("keepFor is more than 0 and at most 7d")
 		}
+		t.KeepFor = time.Duration(n) * unit
 	}
 	if maxRounds != nil {
 		t.MaxRounds = *maxRounds

@@ -431,11 +431,21 @@ func (g *Gateway) humanRequest(ctx context.Context, s *session.Session, a map[st
 	r := &HumanRequest{ID: newRequestID(), TaskID: task, Session: id, Agent: agent, Owner: principal, Group: group, Question: question,
 		Options: options, CreatedAt: now, ExpiresAt: expires, Status: "pending"}
 	hint := "Not answered yet. Read the answer with human.request.get whenever you choose; this call does not wait."
+	if g.Answers != nil {
+		defer g.LockStart(id)() // until the question is saved: a person ending this session closes it, or it is refused here
+	}
 	start, keep, err := g.armStart(ctx, s)
 	if err != nil {
 		return nil, err
 	}
 	if start != nil {
+		by, err := g.AskingSession(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		if by.PersonEnded {
+			return nil, &core.Denied{Rule: "HR-CLOSED", Message: "a person ended or froze this run, so it asks nothing more", Hint: "Stop."}
+		}
 		r.Start, r.ExpiresAt = start, now.Add(keep)
 		hint += " You may finish now: if your run has ended without reading the answer, the answer starts your next run in this task."
 	}

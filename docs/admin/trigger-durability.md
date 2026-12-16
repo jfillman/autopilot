@@ -41,7 +41,8 @@ catch-up), `reconcile`, `schedule`, `answer` (`rabbitmq` is reserved). Rows are 
 without the sweep).
 
 The AgentRun's task id is a hash of the agent and the key (`triggers.event_task_id`), so a live duplicate is also
-caught by the gateway's own dedupe.
+caught by the gateway's own dedupe. A run started by a person's answer is the exception: its key is `answer:<asking session>`, and it
+keeps the task id of the session that asked, so look for it under that task.
 
 ## The cursor and the catch-up
 

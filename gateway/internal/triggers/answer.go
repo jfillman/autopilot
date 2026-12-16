@@ -50,7 +50,10 @@ type AnswerStarter struct {
 	Every   time.Duration // the sweep
 
 	ctx context.Context // ends with the gateway: an answer's evaluation outlives the request, not the process
-	wg  sync.WaitGroup
+
+	mu      sync.Mutex // an evaluation is either admitted before Run stops, and waited for, or left to the next gateway's sweep
+	stopped bool
+	wg      sync.WaitGroup
 }
 
 // NewAnswerStarter builds a starter whose work ends with ctx.
@@ -65,9 +68,16 @@ func NewAnswerStarter(ctx context.Context, g *dispatch.Gateway, st dispatch.Answ
 }
 
 // Answered evaluates the asking session now, and returns when that is done, after StartWait or with the caller, whichever is first.
+// A gateway that is stopping starts none: the answer is saved, and the next gateway's sweep starts its run.
 func (a *AnswerStarter) Answered(ctx context.Context, asking string) {
-	done := make(chan struct{})
+	a.mu.Lock()
+	if a.stopped {
+		a.mu.Unlock()
+		return
+	}
 	a.wg.Add(1)
+	a.mu.Unlock()
+	done := make(chan struct{})
 	go func() {
 		defer a.wg.Done()
 		defer close(done)
@@ -90,6 +100,9 @@ func (a *AnswerStarter) Run() {
 		a.Sweep()
 		select {
 		case <-a.ctx.Done():
+			a.mu.Lock()
+			a.stopped = true
+			a.mu.Unlock()
 			a.wg.Wait()
 			return
 		case <-t.C:

@@ -101,6 +101,13 @@ type dying struct {
 	r *answerRig
 }
 
+func (d dying) Rounds(ctx context.Context, tasks []string) (map[string]int, error) {
+	if f := d.r.onRounds; f != nil {
+		f()
+	}
+	return d.AnswerStore.Rounds(ctx, tasks)
+}
+
 func (d dying) Claim(ctx context.Context, c dispatch.StartClaim) (string, int, error) {
 	d.r.die("before-claim")
 	s, n, err := d.AnswerStore.Claim(ctx, c)
@@ -162,6 +169,7 @@ type answerRig struct {
 	inputs     []map[string]any
 	lostCreate atomic.Bool
 	onCreate   func()
+	onRounds   func()
 }
 
 func (r *answerRig) die(at string) {
@@ -943,6 +951,96 @@ func TestAStartWaitsForTheDefinitionAfterARestart(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A task's round limit holds for an answer that waited longer than counters are kept.
+func TestTheRoundLimitOutlivesALongWait(t *testing.T) {
+	r := newAnswerRig(t, ", { type: answer, maxRounds: 1 }")
+	sid := r.start("user:alice")
+	q := r.ask(sid, "one?")
+	r.finish(sid)
+	r.want(r.answer("user:alice", q, "yes"), dispatch.StartStarted, nil)
+	next := *r.ledger(sid).Session
+	q2 := r.ask(next, "two?")
+	r.finish(next)
+	r.dir.mu.Lock()
+	r.dir.down = true
+	r.dir.mu.Unlock()
+	r.want(r.answer("user:alice", q2, "yes"), dispatch.StartWaiting, "groups-unknown")
+	r.advance(dispatch.InboxRetention + 24*time.Hour)
+	if _, err := r.inbox.Prune(context.Background(), r.now().Add(-dispatch.InboxRetention)); err != nil {
+		t.Fatal(err)
+	}
+	r.dir.mu.Lock()
+	r.dir.down = false
+	r.dir.mu.Unlock()
+	r.a.Sweep()
+	row, _ := r.inbox.Get(context.Background(), q2)
+	if row == nil {
+		t.Fatal("the question is gone, so this test shows nothing")
+	}
+	r.want(row.Start.View(), dispatch.StartNotStarted, "round-limit")
+	// Once no question is left, the counter goes too.
+	r.advance(30 * 24 * time.Hour)
+	if _, err := r.inbox.Prune(context.Background(), r.now().Add(-dispatch.InboxRetention)); err != nil {
+		t.Fatal(err)
+	}
+	if n := r.rounds(r.task(sid)); n != 0 {
+		t.Fatalf("the counter is still there: %d", n)
+	}
+}
+
+// A run that a person ends while it is asking leaves no open question.
+func TestAQuestionAskedWhileAPersonEndsTheRunIsNotLeftOpen(t *testing.T) {
+	r := newAnswerRig(t, withAnswer)
+	sid := r.start("user:alice")
+	r.ask(sid, "before?")
+	bob, ended := r.person("user:bob"), make(chan error, 1)
+	var once sync.Once
+	r.g.Answers = dying{r.inbox, r}
+	r.onRounds = func() {
+		once.Do(func() {
+			go func() {
+				_, err := r.g.EndSession(context.Background(), bob, sid, "wrong app", "")
+				ended <- err
+			}()
+			// Until its earlier question is closed, or that is waiting for this one to be saved.
+			for end := time.Now().Add(time.Second); time.Now().Before(end); time.Sleep(5 * time.Millisecond) {
+				if n, err := r.inbox.CountPending(context.Background(), sid, r.now()); err != nil || n == 0 {
+					break
+				}
+			}
+		})
+	}
+	id := runs.Principal(runs.RunName(sid))
+	r.tokens["run:"+sid] = &dispatch.Principal{ID: id, Kind: "workload", TierCeiling: 1, Pod: runs.PodName}
+	_, _ = r.g.Call(context.Background(), "run:"+sid, sid, "human.request", map[string]any{"question": "during?"})
+	if err := <-ended; err != nil {
+		t.Fatal(err)
+	}
+	if n, err := r.inbox.CountPending(context.Background(), sid, r.now()); err != nil || n != 0 {
+		t.Fatalf("%d questions are still open (%v)", n, err)
+	}
+}
+
+// Once Run has returned, an answer is left to the next gateway: nothing is evaluated that the process would not wait for.
+func TestAnAnswerDuringShutdownIsLeftToTheNextGateway(t *testing.T) {
+	r := newAnswerRig(t, withAnswer)
+	sid := r.start("user:alice")
+	q := r.ask(sid, "go?")
+	r.finish(sid)
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	a := triggers.NewAnswerStarter(ctx, r.g, dying{r.inbox, r}, r.m, nil, time.Hour)
+	a.Run()
+	r.g.OnAnswered = a.Answered
+	r.want(r.answer("user:alice", q, "yes"), dispatch.StartWaiting, "starting")
+	if r.created() != 1 {
+		t.Fatal("a run started while the gateway was stopping")
+	}
+	r.restart()
+	r.a.Sweep()
+	r.want(r.see("user:alice", q), dispatch.StartStarted, nil)
 }
 
 // A hold saved while the run is being made takes the run away again.

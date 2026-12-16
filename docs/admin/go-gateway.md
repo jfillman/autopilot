@@ -729,7 +729,8 @@ answer it, else 404). The POST waits up to 5 seconds for the run to start.
 
 `definition-unknown` is an agent with no live definition. After a start that could not read the stored definitions, that is every agent
 defined there, so the answer waits and the run starts once the definition is live. `trigger-removed` is decided only from a live definition
-without the trigger. The answer to an agent that was deleted keeps waiting.
+without the trigger. The answer to an agent that was deleted waits until its question is
+dropped, 30 days after the question expired.
 
 A hold and a refusal are final: releasing the hold later starts nothing, and the person starts the agent by hand. So is a launch whose
 `run.launch` record Clearance could not take: the run is removed (fail closed) and the claimed id is spent.
