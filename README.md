@@ -71,7 +71,7 @@ core's `CLEARANCE_PROVIDERS` entry must carry the same version, since that is wh
 **R-3c (Built, live on hangar-dev since R-4):** the gateway serves its own read API, the `autopilot-api` Deployment
 (two replicas, on the gateway's own database `autopilot-pg`, `gateway_*` only); Tower reads it through
 `AUTOPILOT_API_URL`. `autopilot-gateway api` is
-`src/autopilot/read_api.py`, no longer clearance's `api.py`: the nine runtime reads the Go `clearance api` (clearance
+`gateway/internal/readapi` (`src/autopilot/read_api.py` is its Python reference), no longer clearance's `api.py`: the nine runtime reads the Go `clearance api` (clearance
 v0.27.0) left for the gateway (agents with their trigger hold, sessions, a run's result, the run tree, the human inbox,
 trigger history, the runtime catalog), ported with the same paths, parameters, answers, status codes and roles, and
 its contract `contract/autopilot-api.json`. Clearance's reads (evidence, receipts, provenance, clearances, policy) are
@@ -316,7 +316,7 @@ deployment", charged nothing. `tools_list` still lists them, with their policy.
 
 ## Running the read API
 
-`autopilot-gateway api` is the gateway's own read API (`src/autopilot/read_api.py`, R-3c): the runtime's state as a
+`autopilot-gateway api` is the gateway's own read API (`gateway/internal/readapi`, R-3c; `src/autopilot/read_api.py` is the Python reference): the runtime's state as a
 separate Deployment from the same image. It reads the gateway's tables through its own read-only DSN, never the writer
 lock, so Tower's reads never queue behind agents and it can run several replicas. Writes (answering a human request,
 the person controls, running an agent) stay on the gateway.
