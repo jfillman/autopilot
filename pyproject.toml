@@ -18,8 +18,6 @@ dependencies = ["clearance-core-client @ https://github.com/jfillman/clearance/r
                 "psycopg[binary]>=3.2"]
 
 [project.scripts]
-# The deployable gateway (src/autopilot/serve.py; README "Running the gateway").
-autopilot-gateway = "autopilot.serve:main"
 # The local tools (src/autopilot/cli.py): `autopilot preflight run --case <id>`.
 autopilot = "autopilot.cli:main"
 

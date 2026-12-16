@@ -1,16 +1,16 @@
 name: gateway-go-image
 # The Go autopilot-gateway image (gateway/Dockerfile, A-9): the binary with subcommands serve | api | migrate | version, on distroless
-# static nonroot. Its own tag namespace, gateway-go-v*, and its own package, ghcr.io/jfillman/autopilot-gateway-go: it neither collides with
-# nor replaces the Python image (gateway-image.yaml, gateway-v* tags, ghcr.io/jfillman/autopilot-gateway), which stays the deployed one and
-# the rollback until the cutover (docs/admin/go-gateway-release.md). A new ghcr.io package is private: make it public once (or give the
-# cluster a pull secret). Pin the deployment by tag and digest.
+# static nonroot. Its own tag namespace, gateway-go-v*, and its own package, ghcr.io/jfillman/autopilot-gateway-go. It is the deployed gateway
+# (hard cutover on hangar-dev, 2026-11-15); the Python image (gateway-v* tags, ghcr.io/jfillman/autopilot-gateway) is no longer built, and
+# its published tags stay in the registry (docs/admin/go-gateway-release.md). A new ghcr.io package is private: make it public once (or give
+# the cluster a pull secret). Pin the deployment by tag and digest.
 #
 #   pull request touching the Go gateway: every gate below, and the image BUILT (linux/amd64 and linux/arm64), not pushed.
 #   gateway-go-v* tag: the same gates, then the image is pushed. Nothing is pushed unless every gate has passed.
 #
-# Same supply-chain steps as gateway-image.yaml: actions by version tag (that workflow does not pin them by SHA either), buildx and QEMU for
+# Supply-chain steps (as the retired Python image workflow had them): actions by version tag, buildx and QEMU for
 # the two architectures, the GITHUB_TOKEN to ghcr.io, provenance: false (no attestation manifest, so the index digest is the one image's),
-# no SBOM and no signature (it has none; adding them is a decision for both images together).
+# no SBOM and no signature (adding them is a separate decision).
 on:
   push:
     tags: ["gateway-go-v*"]
@@ -102,13 +102,13 @@ jobs:
         with:
           python-version: "3.13"
       - run: pip install -e ".[test]"
-      # The generated files the Go gateway holds to the Python one, its drift guard, the read API's fixtures and the environment table.
+      # The generated files the Go gateway holds to the Python reference, the read API's fixtures and the environment table.
       - name: Generators are current
         run: |
           python tools/gen_gateway_registry.py --check
-          python tools/gen_gateway_ported.py --check
           python tools/gen_gateway_readapi.py --check
           python tools/gen_gateway_env_table.py --check
+          python gateway/internal/definitions/testdata/gen_pattern_parity.py --check
         env:
           HANGAR_TECH: ${{ github.workspace }}/tech
       # The Clearance core under test is the released binary, copied out of the released image (consumed as published,

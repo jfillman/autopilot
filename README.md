@@ -71,7 +71,7 @@ core's `CLEARANCE_PROVIDERS` entry must carry the same version, since that is wh
 **R-3c (Built, live on hangar-dev since R-4):** the gateway serves its own read API, the `autopilot-api` Deployment
 (two replicas, on the gateway's own database `autopilot-pg`, `gateway_*` only); Tower reads it through
 `AUTOPILOT_API_URL`. `autopilot-gateway api` is
-`src/autopilot/read_api.py`, no longer clearance's `api.py`: the nine runtime reads the Go `clearance api` (clearance
+`gateway/internal/readapi` (`src/autopilot/read_api.py` is its Python reference), no longer clearance's `api.py`: the nine runtime reads the Go `clearance api` (clearance
 v0.27.0) left for the gateway (agents with their trigger hold, sessions, a run's result, the run tree, the human inbox,
 trigger history, the runtime catalog), ported with the same paths, parameters, answers, status codes and roles, and
 its contract `contract/autopilot-api.json`. Clearance's reads (evidence, receipts, provenance, clearances, policy) are
@@ -157,7 +157,7 @@ One more skips without a gitops-cluster-dev checkout.
 | Policy and the record | the Clearance core | CEL deny rules with ids, an explicit order and fix hints, core plus Hangar's policy bundle; the evidence chain; fails closed |
 | Gateway core | `engine/dispatch.py`, `engine/backends.py`, `engine/core.py` | authenticate, ask the core, apply its spend, call, report the outcome; handlers are registered per tool, the run tree goes through an injected run backend |
 | Outbox and the gateway's database | `engine/outbox.py`, `engine/pg.py`, `tools/cutover/copy_runtime_tables.py` | what the core is owed, posted in order; sessions, inbox, results, artifacts, events, holds, pins; the R-4 copy from clearance-pg ([docs/admin/gateway-database.md](docs/admin/gateway-database.md)) |
-| The Go AI gateway (A-9: the first slice, S0 level with the Python gateway as of 2026-11-14, S1 sign-in, S2 runs and the run tree, S3 the human inbox, person controls and triggers, S5a the read backends, S5b the Glidepath and repository tools; off by default) | `gateway/` (`cmd/autopilot-gateway`, `internal/`, `PORTED.json`), `tools/gen_gateway_registry.py`, `tools/gen_gateway_reads.py`, `tools/gen_gateway_writes.py`, `tools/gen_gateway_ported.py`, `tests/test_gateway_go.py`, `tests/test_gateway_go_auth.py` | the same gateway in Go: MCP on the official SDK, Clearance's Go client, a streaming model proxy, the same database, the same sign-in (workload tokens, people's OIDC, Tower's foreign-cluster tokens), and runs as AgentRun XRs with the run tree, a run's identity (bound to its pod) and results, the human inbox, freeze, end, hold, release and a person's run behind the `/v1` routes, the trigger scheduler, event bridge and reconciliation sweep with a ledger that fires a trigger once, the read tools (`catalog.read`, `argo.app.get`, `app.api.get`, `artifact.put/get`) and the write tools (every `glidepath.*` tool, `repo.file.get`, `repo.pr.open`, `repo.pr.open_upper`, `argo.sync.lower`) with their URLs, credentials, redirects, sizes and scope confined, a closed list of the requests each can send, and a crash and lost-answer behaviour that never opens a second pull request or starts a second run; replay-corpus, conformance, load and Go-versus-Python authentication tests; a drift guard fails a change to a Python file it ports until the change is ported or confirmed not to matter; the Python gateway stays deployed and is not removed ([docs/admin/go-gateway.md](docs/admin/go-gateway.md)) |
+| The Go AI gateway (A-9: the deployed gateway; hard cutover on hangar-dev 2026-11-15) | `gateway/` (`cmd/autopilot-gateway`, `internal/`), `tools/gen_gateway_registry.py`, `tools/gen_gateway_reads.py`, `tools/gen_gateway_writes.py`, `tests/test_gateway_go.py`, `tests/test_gateway_go_auth.py` | the same gateway in Go: MCP on the official SDK, Clearance's Go client, a streaming model proxy, the same database, the same sign-in (workload tokens, people's OIDC, Tower's foreign-cluster tokens), and runs as AgentRun XRs with the run tree, a run's identity (bound to its pod) and results, the human inbox, freeze, end, hold, release and a person's run behind the `/v1` routes, the trigger scheduler, event bridge and reconciliation sweep with a ledger that fires a trigger once, the read tools (`catalog.read`, `argo.app.get`, `app.api.get`, `artifact.put/get`) and the write tools (every `glidepath.*` tool, `repo.file.get`, `repo.pr.open`, `repo.pr.open_upper`, `argo.sync.lower`) with their URLs, credentials, redirects, sizes and scope confined, a closed list of the requests each can send, and a crash and lost-answer behaviour that never opens a second pull request or starts a second run; replay-corpus, conformance, load and Go-versus-Python authentication tests; the Python gateway is no longer built or deployed, and its code stays only as the reference the Go fixtures are generated from ([docs/admin/go-gateway.md](docs/admin/go-gateway.md)) |
 | Model access | `engine/modelproxy.py` | the core decides each call (allowlist, network mode, breaker, budget); the gateway charges the usage and reports each allowed call's outcome (`receipt.stream`, `upstream_status`) |
 | Flight recorder and cost (A-4: AP-C1, AP-C2) | `engine/server.py` (`create_model_app`), `engine/dispatch.py` (`model_usage`, `_record`, `pinned_model`, `preflight_of`, `run_cost`), `engine/modelproxy.py` (`usage_record`), `engine/session.py` (`Session.usage`) | the same one outcome per allowed model call (A-1's, `ok` or `error:<Kind>`) carries `model_version` (the model that answered: the response's `model`, a stream's `message_start`, else the route's upstream model) and `usage` (the four token kinds and `charged_tokens`, the call's weighted charge by `USAGE_WEIGHTS`; the session's `model_tokens` budget counts it up to its limit, and a call that overruns trips the breaker while the record keeps the whole charge). `run.launch`, `run.finish` and `run.delete` carry `model_version` (the definition's first model through its route) and `preflight` (`Gateway.preflight`, a callable A-6 fills; `not-run` until then); `run.finish` carries `cost` (the session's usage, model and tool calls, wall seconds, compute class). The session keeps its running cost as `usage` (the read API's sessions show it; `GET /v1/tasks/{id}` sums it as `cost`). clearance-api's `GET /v1/evidence/counts?by=cost&per=task|session|agent|principal` sums the records |
 | Triggers | `autopilot/triggers.py` | interval and alert triggers for scheduled and event agents |
@@ -170,21 +170,27 @@ One more skips without a gitops-cluster-dev checkout.
 | AgentRun composition | lives in airframe (`xrds/agentrun.yaml`, `compositions/agentrun/`, `functions/function-agentrun/`); `src/autopilot/vendor/agentrun_compose.py` and `schemas/agentrun.xrd.yaml` are byte-identical copies | the canary renders with the vendored `compose()`; Clearance's AgentRun manifests are validated against the vendored XRD; `tests/test_agentrun_vendor.py` fails on drift |
 | AgentRun store | `autopilot/kube_runs.py` | the real `AgentRunStore`: POST to `/apis/catalog.hangar.io/v1alpha1/namespaces/autopilot-runs/agentruns` and DELETE of one named AgentRun there, nothing else (any other method, path, namespace, kind or a non-DNS-label name is refused before a request is built); a 404 on delete is success, a 409 on create an error; token and CA re-read every call |
 | Read adapters | `autopilot/reads.py` | `argo.app.get` over the Application objects (the GET-only Kubernetes reader), `metrics.query` on a Prometheus-compatible API, `logs.query` on Loki; summaries and bounds, a rejected query as an answer |
-| The deployable gateway | `autopilot/serve.py` (`autopilot-gateway`), `Dockerfile` | builds the Hangar Gateway from environment variables and serves the engine's HTTP app (`engine/server.py`) with uvicorn; real backends only; the expiry sweep on a thread under the same lock as every gateway call. See [Running the gateway](#running-the-gateway) |
+| The Python gateway (reference only: no image, no console script) | `autopilot/serve.py` (`python -m autopilot.serve`) | builds the Hangar Gateway from environment variables and serves the engine's HTTP app (`engine/server.py`) with uvicorn; real backends only; the expiry sweep on a thread under the same lock as every gateway call. See [Running the gateway](#running-the-gateway) |
 | The agent runtime | `runtime/` (`hangar_agent`, `runtime/Dockerfile`), `tests/test_runtime_*.py` | the program an AgentRun pod runs: a tool-use loop that offers Clearance's tools to the model, sends every call through Clearance in the run's existing session, writes `result.json` and hands it to Clearance (`run_finish`). See [The agent runtime](#the-agent-runtime) |
 | Network-policy canary (AP-A1) | `tools/netpol_canary.py` | renders a run's real policies with `compose()` on a live cluster and proves each denial against a no-policy control; its pass is what a person attests when setting the registry's `airframe.autopilotReady` |
 
 ## Running the gateway
 
-`autopilot-gateway` (`src/autopilot/serve.py`) is the deployable gateway for Hangar: the gateway engine, the Clearance
+> **The deployed gateway is the Go one** (`gateway/`, image `ghcr.io/jfillman/autopilot-gateway-go`, tags `gateway-go-v*`;
+> [docs/admin/go-gateway.md](docs/admin/go-gateway.md) and [go-gateway-release.md](docs/admin/go-gateway-release.md)). The Python gateway
+> described below is no longer built (its `Dockerfile`, image workflow and `autopilot-gateway` console script are gone; published
+> `gateway-v*` tags stay in the registry). Its code stays in `src/autopilot` as the reference the Go gateway's generated fixtures and
+> the Python test suite are driven from; this section describes it as that reference.
+
+`src/autopilot/serve.py` is the Python reference gateway, which is not deployed: the gateway engine, the Clearance
 core's client, Hangar's tools and Autopilot's real backends, served as the engine's
 streamable-HTTP MCP app (`/mcp`, bearer auth on every request,
-an unauthenticated `GET /healthz`). The image is the repo's `Dockerfile` (python:3.13-slim, uid 65532, nothing
-written at runtime, so it runs with a read-only root filesystem; linux/amd64 and linux/arm64):
+an unauthenticated `GET /healthz`). It has no image any more; run it from a checkout (`pip install -e .`), for example
+with the in-memory store, which only the Python reference has (the Go gateway refuses `AUTOPILOT_EPHEMERAL`; to run the
+Go gateway see [docs/admin/go-gateway.md](docs/admin/go-gateway.md), "Running it (locally)"):
 
 ```shell
-container build --arch arm64 -t autopilot-gateway:dev .         # or --arch amd64
-container run --rm --read-only -e AUTOPILOT_EPHEMERAL=1 -e CLEARANCE_CORE_URL=http://<core>:8080 -p 8080:8080 autopilot-gateway:dev
+AUTOPILOT_EPHEMERAL=1 CLEARANCE_CORE_URL=http://<core>:8080 python -m autopilot.serve
 curl -s localhost:8080/healthz                                   # {"ok":true,"tools":35}
 ```
 
@@ -310,7 +316,7 @@ deployment", charged nothing. `tools_list` still lists them, with their policy.
 
 ## Running the read API
 
-`autopilot-gateway api` is the gateway's own read API (`src/autopilot/read_api.py`, R-3c): the runtime's state as a
+`autopilot-gateway api` is the gateway's own read API (`gateway/internal/readapi`, R-3c; `src/autopilot/read_api.py` is the Python reference): the runtime's state as a
 separate Deployment from the same image. It reads the gateway's tables through its own read-only DSN, never the writer
 lock, so Tower's reads never queue behind agents and it can run several replicas. Writes (answering a human request,
 the person controls, running an agent) stay on the gateway.

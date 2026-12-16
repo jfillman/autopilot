@@ -2,10 +2,13 @@
 Python's `re.search` (what jsonschema uses for `pattern`) matches. TestPatternParity compiles the same patterns in Go and
 requires the same answers. Expectations come from running Python here, never by hand:
 
-    python gateway/internal/definitions/testdata/gen_pattern_parity.py
+    python gateway/internal/definitions/testdata/gen_pattern_parity.py [--check]
+
+With --check nothing is written, and it fails when the committed file differs.
 """
 import json
 import re
+import sys
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -45,5 +48,10 @@ SAMPLES = [
 ]
 table = [{"pattern": p, "results": {s: bool(re.search(p, s)) for s in SAMPLES}} for p in sorted(found)]
 assert table, "no pattern with \\s found: wrong schema path?"
-(HERE / "pattern_parity.json").write_text(json.dumps(table, indent=1, ensure_ascii=True) + "\n")
+OUT, text = HERE / "pattern_parity.json", json.dumps(table, indent=1, ensure_ascii=True) + "\n"
+if "--check" in sys.argv[1:]:
+    if OUT.read_text() != text:
+        sys.exit(f"{OUT.name} is not what this writes: run it without --check and commit the result")
+else:
+    OUT.write_text(text)
 print(len(table), "patterns,", len(SAMPLES), "samples")

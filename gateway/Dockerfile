@@ -1,8 +1,7 @@
 # syntax=docker/dockerfile:1.7
 # autopilot-gateway, the Go AI gateway (A-9): one static binary on distroless static, nonroot (uid 65532), no shell, the
-# same bases as Clearance's image. Nothing is written at runtime (read-only root filesystem works). NOT the deployed image
-# until the cutover (S9): the Python gateway's Dockerfile (../Dockerfile) still is, and gateway-image.yaml builds that one
-# on gateway-v* tags. THIS one is built on gateway-go-v* tags by gateway-go-image.yaml (docs/admin/go-gateway-release.md).
+# same bases as Clearance's image. Nothing is written at runtime (read-only root filesystem works). This is
+# the deployed gateway; gateway-go-image.yaml builds it on gateway-go-v* tags (docs/admin/go-gateway-release.md).
 # One binary, four subcommands (the entrypoint is the binary; the default is serve): serve | api | migrate | version.
 #
 #   docker buildx build -f gateway/Dockerfile --platform linux/amd64,linux/arm64 --build-arg VERSION=gateway-go-v0.0.1 .

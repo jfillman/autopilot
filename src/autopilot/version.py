@@ -1,5 +1,5 @@
-"""The gateway's own version: the image tag it was built from (gateway-image.yaml passes it as the GATEWAY_VERSION
-build argument; the Dockerfile sets AUTOPILOT_GATEWAY_VERSION from it). "dev" outside an image.
+"""The gateway's own version: AUTOPILOT_GATEWAY_VERSION, which the retired Python image set from its gateway-v* tag
+(no Python image is built any more; the Go gateway sets its own). "dev" when unset.
 
 The version the evidence chain names is not this one: the core stamps every record the gateway writes with the
 `version` of its autopilot-gateway entry in CLEARANCE_PROVIDERS (the core's configuration, rendered by Apron from

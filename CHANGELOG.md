@@ -1,9 +1,16 @@
 # Changelog
 
-Autopilot's gateway and runtime images are tagged `gateway-v*`, `runtime-v*` and `runtime-<name>-v*`; this file
-says what each gateway tag adds. The manager cuts the tags.
+Autopilot's gateway and runtime images are tagged `gateway-go-v*` (the Go gateway; the Python `gateway-v*` image is no longer
+built), `runtime-v*` and `runtime-<name>-v*`; this file says what each gateway tag adds. The manager cuts the tags.
 
 ## Unreleased
+
+### Removed (A-9: the Python gateway's image, its workflow and the drift guard)
+- The Go gateway is the deployed one (hangar-dev, hard cutover 2026-11-15), so the Python gateway is no longer built: the repo's root `Dockerfile`, `.github/workflows/gateway-image.yaml` (`gateway-v*` tags) and the `autopilot-gateway` console script in `pyproject.toml` are removed. Published `gateway-v*` images (last `gateway-v0.11.0`) stay in the registry; no new one can be tagged from this repo. `python -m autopilot.serve` still runs the Python gateway locally for the test suite.
+- The drift guard is removed: `gateway/PORTED.json`, `tools/gen_gateway_ported.py`, its `--check` step in `gateway-go-image.yaml` and its three tests in `tests/test_gateway_go.py`. It made every Python change be ported to Go while Python was the deployed gateway; the Go code is the source now.
+- The check that the generated files are current stays in `gateway-go-image.yaml`, so the frozen Python code and what it writes cannot drift. It now covers the one file it missed: `gen_pattern_parity.py` has `--check`.
+- Kept, because something else still uses them: `src/autopilot` (the `tools/gen_gateway_*.py` generators drive it to write the Go gateway's embedded registry, schema and contract copies and its parity fixtures; the Python test suite, Preflight and the smoke tools import it), `.dockerignore` (the Go and runtime image builds use the repository root as context), the runtime images, `schemas/`, `contract/`.
+- Docs (README, CLAUDE.md, `docs/admin/go-gateway*.md`, `docs/admin/README.md`, `docs/index.md`, `docs/user/README.md`) say the Go gateway is deployed and the Python one is a reference only.
 
 ### Fixed (I-122: `airframe.apply` no longer refuses a file it wrote itself)
 - Go gateway: applying an unchanged plan again was refused with `APPLY-CONFLICT` when the file held a list of objects (`env`, `rollout.steps`), and the refusal said a person had set the values. `plPyEq` compared ordered mappings but not `map[string]any`, the form `definitions.Plain` gives them, so two equal objects always counted as different. It now compares both; an unchanged file is left alone, and a list that really differs is still a conflict. The Python gateway was not affected.

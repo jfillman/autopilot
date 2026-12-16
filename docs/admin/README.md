@@ -3,17 +3,18 @@
 For people **running** Autopilot. On Hangar it is installed by apron's `templates/55-autopilot/` (rendered into the
 cluster repo, synced by Argo CD): the gateway, its read API autopilot-api, the gateway's CNPG database `autopilot-pg`,
 people-dex, the AgentRun grants, agent-sandbox and the run reaper, all on hangar-dev. The `cluster.yaml` `autopilot:`
-keys turn each feature on. The image is pinned by tag and digest: gateway-v0.4.0, calling clearance v0.29.0's core
-(apron `55-clearance`), since the R-4 cutover on 2026-11-03.
+keys turn each feature on. The gateway is the Go one, `ghcr.io/jfillman/autopilot-gateway-go`, pinned by tag and digest
+(`gateway-go-v*`, Apron's `autopilot.gateway.go.tag` and `.digest`), since the A-9 cutover on 2026-11-15; from the R-4 cutover
+(2026-11-03) until then it was the Python image (`gateway-v*`, no longer built). It calls the Clearance core of apron `55-clearance`.
 
-## The Go gateway (A-9, first slice, not deployed)
-`gateway/` is the same gateway in Go, built so far to the hot path (MCP on the official SDK, decisions and outcomes through
-Clearance's Go client, sessions in the same database, a streaming model proxy). It is off by default and **not** the
-image any cluster runs; the Python gateway stays the reference until the rest is ported and a canary has run. What it
-carries, how it is proven equal, and what remains: [go-gateway.md](go-gateway.md).
+## The Go gateway (A-9, deployed)
+`gateway/` is the gateway in Go, and the one hangar-dev runs since the hard cutover of 2026-11-15 (`gateway-go-v*` images;
+Apron's `autopilot.gateway.implementation: go`). The Python gateway's image is no longer built; its code stays as the reference
+the Go fixtures are generated from, and the sections below that describe `src/autopilot/serve.py` describe that reference. What the
+Go gateway carries, how it was proven equal, and what remains: [go-gateway.md](go-gateway.md); release and rollback: [go-gateway-release.md](go-gateway-release.md).
 
 ## The gateway image
-`autopilot-gateway` (`src/autopilot/serve.py`, the repo's `Dockerfile`) is the deployable gateway for Hangar. Its code
+The Python `autopilot-gateway` (`src/autopilot/serve.py`; its image is no longer built) was the deployable gateway for Hangar until the Go cutover. Its code
 is this repo's `src/autopilot/engine/` (moved from clearance v0.26.1 in R-3a). From R-3b it asks the Clearance core
 (`CLEARANCE_CORE_URL`) for every decision and writes every record through it; it holds no evidence. It serves the
 streamable-HTTP MCP app on `PORT` (8080) at `/mcp`, `GET /healthz` unauthenticated for probes. Every variable, and the

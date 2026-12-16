@@ -124,31 +124,41 @@ func TestTheReadOnlyRoleFileMakesARoleTheAPIStartsWith(t *testing.T) {
 		t.Fatalf("the api started with the writer's role:\n%s", out.String())
 	}
 
-	// The role this file makes: the api starts and serves.
-	port := freePort()
-	cmd = exec.Command(bin, "api")
-	cmd.Env = env("GATEWAY_API_DSN="+ro.String(), fmt.Sprintf("PORT=%d", port))
-	out.Reset()
-	cmd.Stderr = &out
-	if err := cmd.Start(); err != nil {
-		t.Fatal(err)
-	}
-	// stop ends the process and returns what it logged: stderr is copied by a goroutine until Wait returns, so it is read only after it.
-	stop := func() string {
-		_ = cmd.Process.Kill()
-		_ = cmd.Wait()
-		return out.String()
-	}
-	ok := false
-	for i := 0; i < 100 && !ok; i++ {
-		time.Sleep(200 * time.Millisecond)
-		r, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/readyz", port))
-		if err == nil {
-			ok = r.StatusCode == 200
-			_ = r.Body.Close()
+	// The role this file makes: the api starts and serves. freePort lets go of the port before the api takes it, so another
+	// process may get it first: then the api exits, and it is started again on another port.
+	serves := func() (ok bool, logged string) {
+		port := freePort()
+		cmd := exec.Command(bin, "api")
+		cmd.Env = env("GATEWAY_API_DSN="+ro.String(), fmt.Sprintf("PORT=%d", port))
+		var out bytes.Buffer
+		cmd.Stderr = &out
+		if err := cmd.Start(); err != nil {
+			t.Fatal(err)
 		}
+		exited := make(chan struct{})
+		go func() { _ = cmd.Wait(); close(exited) }()
+		// stderr is copied by a goroutine until Wait returns, so it is read only after it.
+		defer func() { _ = cmd.Process.Kill(); <-exited; logged = out.String() }()
+		for i := 0; i < 100; i++ {
+			select {
+			case <-exited:
+				return false, ""
+			case <-time.After(200 * time.Millisecond):
+			}
+			r, err := http.Get(fmt.Sprintf("http://127.0.0.1:%d/readyz", port))
+			if err == nil {
+				_ = r.Body.Close()
+				if r.StatusCode == 200 {
+					return true, ""
+				}
+			}
+		}
+		return false, ""
 	}
-	logged := stop()
+	ok, logged := serves()
+	for i := 0; i < 4 && !ok && strings.Contains(logged, "address already in use"); i++ {
+		ok, logged = serves()
+	}
 	if !ok {
 		t.Fatalf("the api did not become ready as the read-only role:\n%s", logged)
 	}
