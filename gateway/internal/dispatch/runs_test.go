@@ -834,6 +834,20 @@ func TestALaunchWithAModelItMayNotUseMakesNothing(t *testing.T) {
 	}
 }
 
+// A session that may use none of the models its definition lists now (it changed since the session was opened) starts no run: the runtime would
+// fall back to its own default, and the records would name a model the run did not use.
+func TestALaunchWithNoModelItMayUseMakesNothing(t *testing.T) {
+	r := launchRig(t, "researcher", func(rec *session.Record) { rec.Limits.Models = []string{"model-a"} })
+	withModels(r, "researcher", "model-b")
+	res, err := r.g.Launch(context.Background(), "s-0000a1", map[string]any{"prompt": "hi"})
+	if err != nil || res.OK || res.Decision["rule"] != "R008" {
+		t.Fatalf("%v %v", res, err)
+	}
+	if s := r.store.Get("s-0000a1"); len(r.api.Manifests) != 0 || s.Run != nil || len(r.records()) != 0 {
+		t.Fatal("something was made or recorded")
+	}
+}
+
 // A child is given its own definition's model, and its parent cannot choose one that is not listed.
 func TestASpawnedRunIsGivenItsModel(t *testing.T) {
 	r, _ := treeRig(t, nil)

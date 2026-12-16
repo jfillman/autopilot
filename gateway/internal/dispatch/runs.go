@@ -237,7 +237,8 @@ func listedModels(d *definitions.Definition) []string {
 
 // withModel is a run's input with the model the run is to use, and that model. The runtime reads it from its input and has a default of
 // its own, so a run that is not told uses a model its definition may not list. allowed is the session's models. A caller's own choice must
-// be listed and allowed; without one it is the first listed model the session may use. "" and the input as it was: there is none.
+// be listed and allowed; without one it is the first listed model the session may use. "" and the input as it was: the
+// definition lists none.
 func withModel(d *definitions.Definition, allowed []string, input map[string]any) (map[string]any, string, error) {
 	listed, model := listedModels(d), ""
 	if given := input["model"]; given != nil {
@@ -246,6 +247,8 @@ func withModel(d *definitions.Definition, allowed []string, input map[string]any
 			return nil, "", &core.Denied{Rule: "R008", Message: fmt.Sprintf("%s may not run on the model its input names", d.Name),
 				Hint: "Name a model the agent's definition lists, or leave it out."}
 		}
+	} else if len(listed) == 0 {
+		return input, "", nil
 	} else {
 		for _, m := range listed {
 			if contains(allowed, m) {
@@ -253,11 +256,12 @@ func withModel(d *definitions.Definition, allowed []string, input map[string]any
 				break
 			}
 		}
-		if model == "" {
-			return input, "", nil
+		if model == "" { // the session was narrowed, or opened before the definition changed: the runtime's default is not its to use either
+			return nil, "", &core.Denied{Rule: "R008", Message: fmt.Sprintf("this session may use none of the models %s lists", d.Name),
+				Hint: "Open a new session."}
 		}
 	}
-	out := make(map[string]any, len(input)+1)
+	out := make(map[string]any)
 	for k, v := range input {
 		out[k] = v
 	}
