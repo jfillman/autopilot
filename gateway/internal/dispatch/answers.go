@@ -335,6 +335,12 @@ func (g *Gateway) AnswerInput(agent, person, prompt string) (map[string]any, boo
 		return nil, false
 	}
 	in := personInput(d, person, prompt)
+	// The launch adds the model the run uses, whichever of the listed ones the session may have: it must fit with any of them.
+	for _, m := range listedModels(d) {
+		if _, _, err := withModel(d, []string{m}, in); err != nil {
+			return in, false
+		}
+	}
 	return in, pyJSONLen(in) <= MaxInputChars
 }
 

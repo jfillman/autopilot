@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"sort"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -728,6 +729,131 @@ func TestLaunchCreatesTheRunSavesItsNameAndRecordsIt(t *testing.T) {
 	again, _ := r.g.Launch(context.Background(), "s-0000a1", nil)
 	if again.OK || again.Decision["rule"] != "R001" || len(r.api.Manifests) != 1 {
 		t.Fatalf("%v", again)
+	}
+}
+
+// withModels gives an agent another list of models, in this order, and its route to each upstream model.
+func withModels(r *runRig, agent string, models ...string) {
+	d := *r.g.Defs[agent]
+	var p map[string]any
+	if err := json.Unmarshal(d.RawProfile, &p); err != nil {
+		r.t.Fatal(err)
+	}
+	p["models"] = models
+	d.RawProfile, _ = json.Marshal(p)
+	d.Limits.Models = append([]string(nil), models...)
+	sort.Strings(d.Limits.Models)
+	r.g.Defs[agent] = &d
+	r.g.ModelVersions = map[string]string{}
+	for _, m := range models {
+		r.g.ModelVersions[m] = m + "-upstream"
+	}
+}
+
+func runInputOf(r *runRig, run string) map[string]any {
+	in, _ := r.api.Manifests[run]["spec"].(map[string]any)["input"].(map[string]any)
+	return in
+}
+
+// A run is told its model: the definition's first one the session may use, or the caller's choice among them. The records name that one,
+// also after the definition has changed.
+func TestARunIsGivenItsModelAndTheRecordsNameIt(t *testing.T) {
+	ctx := context.Background()
+	for name, c := range map[string]struct {
+		allowed []string
+		input   map[string]any
+		model   string
+	}{
+		"the first listed, not the first by name": {[]string{"model-a", "model-z"}, map[string]any{"prompt": "hi"}, "model-z"},
+		"no input at all":                         {[]string{"model-a", "model-z"}, nil, "model-z"},
+		"the first the session may use":           {[]string{"model-a"}, map[string]any{"prompt": "hi"}, "model-a"},
+		"the caller's":                            {[]string{"model-a", "model-z"}, map[string]any{"prompt": "hi", "model": "model-a"}, "model-a"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := launchRig(t, "researcher", func(rec *session.Record) { rec.Limits.Models = c.allowed })
+			withModels(r, "researcher", "model-z", "model-a")
+			given := len(c.input)
+			res, err := r.g.Launch(ctx, "s-0000a1", c.input)
+			if err != nil || !res.OK {
+				t.Fatalf("%v %v", res, err)
+			}
+			if got := runInputOf(r, "r-0000a1")["model"]; got != c.model {
+				t.Errorf("the run is given %v, want %s", got, c.model)
+			}
+			if len(c.input) != given {
+				t.Error("the caller's input was changed")
+			}
+			row, _ := r.persist.row("s-0000a1")
+			if row.RunModel != c.model {
+				t.Errorf("saved %q", row.RunModel)
+			}
+			withModels(r, "researcher", "model-new")
+			r.g.Admins = []string{adminID}
+			r.g.ModelVersions[c.model] = c.model + "-upstream"
+			if _, err := r.g.EndSession(ctx, r.person(adminID), "s-0000a1", "done", ""); err != nil {
+				t.Fatal(err)
+			}
+			r.g.Expire(ctx)
+			seen := 0
+			for _, rec := range r.records() {
+				if k := rec["kind"]; k == "run.launch" || k == "run.delete" {
+					seen++
+					if rec["model_version"] != c.model+"-upstream" {
+						t.Errorf("%v says %v", k, rec["model_version"])
+					}
+				}
+			}
+			if seen < 2 {
+				t.Fatalf("too few records: %v", r.records())
+			}
+		})
+	}
+}
+
+// A model the definition does not list, or the session may not use, is refused before anything is made. So is an input the model makes too
+// large for an AgentRun.
+func TestALaunchWithAModelItMayNotUseMakesNothing(t *testing.T) {
+	for name, in := range map[string]map[string]any{
+		"not listed":                {"prompt": "hi", "model": "model-x"},
+		"listed, not the session's": {"prompt": "hi", "model": "model-z"},
+		"not a string":              {"prompt": "hi", "model": 5.0},
+		"empty":                     {"prompt": "hi", "model": ""},
+		"too large with its model":  {"prompt": strings.Repeat("x", 4096-len(`{"prompt":""}`))},
+	} {
+		t.Run(name, func(t *testing.T) {
+			r := launchRig(t, "researcher", func(rec *session.Record) { rec.Limits.Models = []string{"model-a"} })
+			withModels(r, "researcher", "model-z", "model-a")
+			res, err := r.g.Launch(context.Background(), "s-0000a1", in)
+			if err != nil || res.OK || res.Decision["rule"] != "R008" {
+				t.Fatalf("%v %v", res, err)
+			}
+			if s := r.store.Get("s-0000a1"); len(r.api.Manifests) != 0 || s.Run != nil || len(r.records()) != 0 {
+				t.Fatal("something was made or recorded")
+			}
+		})
+	}
+}
+
+// A child is given its own definition's model, and its parent cannot choose one that is not listed.
+func TestASpawnedRunIsGivenItsModel(t *testing.T) {
+	r, _ := treeRig(t, nil)
+	tok := r.person("user:alice")
+	args := spawnArgs("researcher", map[string]any{"tool_calls": 5})
+	args["input"] = map[string]any{"prompt": "hi", "model": "model-x"}
+	if res := r.call(tok, "s-0000a1", "run.spawn", args); res.OK || res.Decision["rule"] != "R008" || len(r.api.Manifests) != 0 || len(r.store.All()) != 1 {
+		t.Fatalf("%v %v", res.OK, res.Decision)
+	}
+	args["input"] = map[string]any{"prompt": "hi"}
+	res := r.call(tok, "s-0000a1", "run.spawn", args)
+	if !res.OK {
+		t.Fatalf("%v", res.Decision)
+	}
+	data := res.Data.(map[string]any)
+	if got := runInputOf(r, data["run"].(string))["model"]; got != "claude-sonnet-5-5" {
+		t.Fatalf("the child is given %v", got)
+	}
+	if row, _ := r.persist.row(data["session"].(string)); row.RunModel != "claude-sonnet-5-5" {
+		t.Fatalf("saved %q", row.RunModel)
 	}
 }
 

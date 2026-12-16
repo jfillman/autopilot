@@ -157,6 +157,8 @@ type Session struct {
 	RunRemoved  *RunRemoved
 	// AnswerStart says the session's run was started by a person's answer (I-121), or nil. Set before the session's first save.
 	AnswerStart *AnswerStart
+	// RunModel is the model the session's run was given (an alias its definition lists), or "". Set before the run is made.
+	RunModel string
 }
 
 // AnswerStart is what a run that a person's answer started carries of the task it continues.
@@ -317,6 +319,8 @@ type Record struct {
 	RunRemoved  *RunRemoved  `json:"run_removed,omitempty"`
 	// AnswerStart is the Go gateway's own key; absent for a run no answer started.
 	AnswerStart *AnswerStart `json:"answer_start,omitempty"`
+	// RunModel is the Go gateway's own key too; absent for a session without a run, and for a run made before the gateway gave runs a model.
+	RunModel string `json:"run_model,omitempty"`
 }
 
 // IsoFormat is Python's datetime.isoformat for an aware UTC time.
@@ -354,7 +358,7 @@ func (s *Session) ToRecord() Record {
 		CreatedAt: s.CreatedAt.UTC().Format(IsoFormat), ExpiresAt: s.ExpiresAt.UTC().Format(IsoFormat),
 		ParentID: s.ParentID, Depth: s.Depth, TaskID: s.TaskID, Used: budgetsMap(&s.Used), Reserved: budgetsMap(&s.Reserved),
 		Children: nonNil(s.Children), Tripped: s.Tripped, TripReason: s.TripReason, Denials: s.Denials, Closed: s.Closed,
-		Run: s.Run, Input: s.Input, Outcome: s.Outcome, Usage: usage, Signals: signals, DeleteFail: copyDF(s.DeleteFail), LaunchedAt: copyTime(s.LaunchedAt), CloseReason: copyCR(s.CloseReason), RunRemoved: copyRR(s.RunRemoved), AnswerStart: copyAS(s.AnswerStart)}
+		Run: s.Run, Input: s.Input, Outcome: s.Outcome, Usage: usage, Signals: signals, DeleteFail: copyDF(s.DeleteFail), LaunchedAt: copyTime(s.LaunchedAt), CloseReason: copyCR(s.CloseReason), RunRemoved: copyRR(s.RunRemoved), AnswerStart: copyAS(s.AnswerStart), RunModel: s.RunModel}
 }
 
 // FromRecord is the inverse of ToRecord, for a row either gateway wrote.
@@ -378,7 +382,7 @@ func FromRecord(r Record) (*Session, error) {
 	return &Session{ID: r.ID, Principal: r.Principal, Agent: r.Agent, Limits: r.Limits, CreatedAt: created, ExpiresAt: expires,
 		ParentID: r.ParentID, Depth: r.Depth, TaskID: r.TaskID, Used: budgetsFrom(r.Used), Reserved: budgetsFrom(r.Reserved),
 		Children: r.Children, Tripped: r.Tripped, TripReason: r.TripReason, Denials: r.Denials, Closed: r.Closed, Run: r.Run,
-		Input: r.Input, Outcome: r.Outcome, Usage: usage, Signals: signals, DeleteFail: copyDF(r.DeleteFail), LaunchedAt: copyTime(r.LaunchedAt), CloseReason: copyCR(r.CloseReason), RunRemoved: copyRR(r.RunRemoved), AnswerStart: copyAS(r.AnswerStart)}, nil
+		Input: r.Input, Outcome: r.Outcome, Usage: usage, Signals: signals, DeleteFail: copyDF(r.DeleteFail), LaunchedAt: copyTime(r.LaunchedAt), CloseReason: copyCR(r.CloseReason), RunRemoved: copyRR(r.RunRemoved), AnswerStart: copyAS(r.AnswerStart), RunModel: r.RunModel}, nil
 }
 
 func parseTime(v string) (time.Time, error) {

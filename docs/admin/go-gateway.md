@@ -142,6 +142,12 @@ All of these leave the answer for ordinary inputs unchanged.
   and gets the API server's 409.
 - **A spawn's `input`** must be an object that fits the AgentRun's 4 KiB, and every label value in the manifest must be a
   valid Kubernetes label value: refused (R008, or `RunRefused` before any request) rather than left to the API server.
+- **A run is told its model.** The gateway puts `model` in the run's input (an alias, which the runtime reads): the first model the
+  definition lists that the session may use, or the one the caller's input names. One that is not listed, or not the session's, is
+  refused (R008) before anything is made, and the model counts towards the 4 KiB. The session keeps it (`run_model` in its row), and
+  `model_version` on `run.launch`, `run.finish` and `run.delete` is that model through `MODEL_ROUTES`. Python tells the run nothing, so it
+  uses the runtime's default. A run made before this names the definition's first model, as before. `HANGAR_MODEL` in a runtime's
+  environment still wins over the input; nothing Hangar ships sets it.
 - **`run.close` with a `run_id` that is not a string** is refused R001; Python raises a TypeError.
 - **A grant's parent must be the session that asked.** The check that the grant's parent is the calling session is Go's only;
   Python looks the parent up by the grant.

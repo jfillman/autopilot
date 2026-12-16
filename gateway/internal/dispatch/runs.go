@@ -221,6 +221,53 @@ func pyJSONLen(v any) int {
 	return b.Len()
 }
 
+// listedModels is the models a definition lists, in its own order (the limits keep them sorted).
+func listedModels(d *definitions.Definition) []string {
+	if d == nil || len(d.RawProfile) == 0 {
+		return nil
+	}
+	var p struct {
+		Models []string `json:"models"`
+	}
+	if json.Unmarshal(d.RawProfile, &p) != nil {
+		return nil
+	}
+	return p.Models
+}
+
+// withModel is a run's input with the model the run is to use, and that model. The runtime reads it from its input and has a default of
+// its own, so a run that is not told uses a model its definition may not list. allowed is the session's models. A caller's own choice must
+// be listed and allowed; without one it is the first listed model the session may use. "" and the input as it was: there is none.
+func withModel(d *definitions.Definition, allowed []string, input map[string]any) (map[string]any, string, error) {
+	listed, model := listedModels(d), ""
+	if given := input["model"]; given != nil {
+		model, _ = given.(string)
+		if !contains(listed, model) || !contains(allowed, model) {
+			return nil, "", &core.Denied{Rule: "R008", Message: fmt.Sprintf("%s may not run on the model its input names", d.Name),
+				Hint: "Name a model the agent's definition lists, or leave it out."}
+		}
+	} else {
+		for _, m := range listed {
+			if contains(allowed, m) {
+				model = m
+				break
+			}
+		}
+		if model == "" {
+			return input, "", nil
+		}
+	}
+	out := make(map[string]any, len(input)+1)
+	for k, v := range input {
+		out[k] = v
+	}
+	out["model"] = model
+	if pyJSONLen(out) > MaxInputChars {
+		return nil, "", &core.Denied{Rule: "R008", Message: "input is larger than 4 KiB", Hint: "Pass a reference instead."}
+	}
+	return out, model, nil
+}
+
 // callBackend runs a backend call and turns a panic into an error: a backend must not take the gateway down.
 func callBackend(fn func() error) (err error) {
 	defer func() {
@@ -251,6 +298,10 @@ func (g *Gateway) spawn(ctx context.Context, parent *session.Session, d *definit
 		return nil, &core.Denied{Rule: "R003", Message: "unknown agent definition", Hint: "Spawn an agent that exists in the catalog."}
 	}
 	input, err := runInput(args["input"])
+	model := ""
+	if err == nil {
+		input, model, err = withModel(d, v.Grant.Limits.Models, input)
+	}
 	if err != nil {
 		g.Store.GiveBack(newID)
 		return nil, err
@@ -268,7 +319,7 @@ func (g *Gateway) spawn(ctx context.Context, parent *session.Session, d *definit
 	// Write-ahead: the run's name is saved with the child, and the parent's reservation with it, before the run exists.
 	name := g.Runs.Name(child)
 	child.Lock()
-	child.Run = &name
+	child.Run, child.RunModel = &name, model
 	child.Unlock()
 	child.BumpRunEpoch()
 	g.flush(ctx, child, parent)
@@ -550,9 +601,20 @@ func (g *Gateway) launch(ctx context.Context, sessionID string, input map[string
 			return &Result{OK: true, Decision: map[string]any{"allow": true}, Data: map[string]any{"run": have, "session": s.ID, ExistingRunKey: true}, Session: &s.ID}, nil
 		}
 	}
+	s.Lock()
+	allowed := append([]string(nil), s.Limits.Models...)
+	s.Unlock()
+	input, model, merr := withModel(d, allowed, input)
+	if merr != nil {
+		var no *core.Denied
+		if !errors.As(merr, &no) {
+			return nil, merr
+		}
+		return &Result{Decision: map[string]any{"allow": false, "rule": no.Rule}, Error: str(no.Message), Session: &s.ID}, nil
+	}
 	name := g.Runs.Name(s)
 	s.Lock()
-	s.Run = &name
+	s.Run, s.RunModel = &name, model
 	s.Unlock()
 	s.BumpRunEpoch()
 	g.flush(ctx, s) // write-ahead
@@ -1155,12 +1217,12 @@ func (g *Gateway) backstopOutcomes(ctx context.Context, now time.Time) {
 // version and its definition's Preflight result on every one, and on run.finish the run's cost (Python: _record).
 func (g *Gateway) record(ctx context.Context, kind string, s *session.Session, principalID string, args map[string]any, result string, required bool) (*int64, error) {
 	s.Lock()
-	task, id, parent, agent := s.TaskID, s.ID, s.ParentID, s.Agent
+	task, id, parent, agent, model := s.TaskID, s.ID, s.ParentID, s.Agent, s.RunModel
 	s.Unlock()
 	fields := map[string]any{"task_id": task, "session": id, "parent": derefStr(parent), "principal": principalID, "agent": agent,
 		"decision": "allow", "args_sha256": core.ArgsDigest(args), "result": result}
 	d := g.Def(agent)
-	if mv := g.pinnedModel(d); mv != "" {
+	if mv := g.runModelVersion(model, d); mv != "" {
 		fields["model_version"] = mv
 	}
 	fields["preflight"] = g.preflightOf(d, agent)
@@ -1194,21 +1256,17 @@ func (g *Gateway) preflightOf(d *definitions.Definition, name string) map[string
 	return out
 }
 
-// pinnedModel is the model version a run of d runs on: its first listed model (the one its runtime asks for) through this
-// deployment's route to the upstream model, or the alias itself when there is no route. "" without a model.
-func (g *Gateway) pinnedModel(d *definitions.Definition) string {
-	if d == nil || len(d.RawProfile) == 0 {
-		return ""
-	}
-	var p struct {
-		Models []any `json:"models"`
-	}
-	if json.Unmarshal(d.RawProfile, &p) != nil || len(p.Models) == 0 {
-		return ""
-	}
-	alias, ok := p.Models[0].(string)
-	if !ok {
-		return ""
+// runModelVersion is the model version a run's records carry: the model the run was given, or the definition's first listed one for a run
+// made before the gateway gave runs a model, through this deployment's route to the upstream model (the alias itself when there is no
+// route). "" without a model.
+func (g *Gateway) runModelVersion(given string, d *definitions.Definition) string {
+	alias := given
+	if alias == "" {
+		listed := listedModels(d)
+		if len(listed) == 0 {
+			return ""
+		}
+		alias = listed[0]
 	}
 	version := alias
 	if up, ok := g.ModelVersions[alias]; ok {
