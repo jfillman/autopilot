@@ -801,7 +801,7 @@ def test_the_parachute_definition_carries_the_provisioning_contract():
     assert len(text) <= 1500, "the definition schema's instructions limit"
     assert "human.request" in tools and "airframe.capabilities" in tools
     for needle in ("section `appspec`", "at most 3 calls", "Never proceed with less than asked", "RESUME PROMPT",
-                   "merge <url>, then reply", "human.request.get"):
+                   "merge <url>,"):
         assert needle in text, needle
     assert_waiting_contract(text)
     prov = yaml.safe_load((ROOT / "agents" / "app-provisioner.yaml").read_text())["runtime"]["instructions"]
@@ -810,7 +810,7 @@ def test_the_parachute_definition_carries_the_provisioning_contract():
 
 
 def assert_waiting_contract(text):
-    """Owner's condition for the long ttl (2026-11-12): while a run waits for a merge it keeps the person informed. The
+    """Owner's condition (2026-11-12): a run that needs a merge keeps the person informed. The
     human.request names the PR and what merging it does and what comes next; a detected merge is said (which PR, by whom
     if reported) before apply is called again; the final report lists every PR as merged or open. And it passes
     proposeFlight, the only way the Flight half is opened."""
@@ -819,7 +819,10 @@ def assert_waiting_contract(text):
     assert "what merging it does" in flat and "what comes next" in flat
     assert "Merged: say which PR" in flat and "who, if reported" in flat and "then apply again" in flat
     assert "every PR link, merged or open" in flat
-    assert "human.request.get" in flat
+    # I-121: a run cannot wait for a person, so it asks to be started again and ends (until an answer starts the next run).
+    assert "then start me again with the RESUME PROMPT" in flat and "then END" in flat
+    assert "ready-to-paste RESUME PROMPT holding the exact AppSpec JSON" in flat
+    assert "human.request.get" not in flat
 
 
 def test_onboarding_file_patterns_match_the_gitops_cluster_env_layout():

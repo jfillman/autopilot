@@ -217,6 +217,18 @@ func plPyEq(a, b any) bool {
 			}
 		}
 		return true
+	case map[string]any: // the form definitions.Plain gives a mapping
+		y, ok := b.(map[string]any)
+		if !ok || len(x) != len(y) {
+			return false
+		}
+		for k, v := range x {
+			w, has := y[k]
+			if !has || !plPyEq(v, w) {
+				return false
+			}
+		}
+		return true
 	case *definitions.OMap:
 		y, ok := b.(*definitions.OMap)
 		if !ok || len(x.Keys) != len(y.Keys) {
