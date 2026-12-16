@@ -182,7 +182,7 @@ One more skips without a gitops-cluster-dev checkout.
 > `gateway-v*` tags stay in the registry). Its code stays in `src/autopilot` as the reference the Go gateway's generated fixtures and
 > the Python test suite are driven from; this section describes it as that reference.
 
-`autopilot-gateway` (`src/autopilot/serve.py`) is the deployable gateway for Hangar: the gateway engine, the Clearance
+`src/autopilot/serve.py` is the Python reference gateway, which is not deployed: the gateway engine, the Clearance
 core's client, Hangar's tools and Autopilot's real backends, served as the engine's
 streamable-HTTP MCP app (`/mcp`, bearer auth on every request,
 an unauthenticated `GET /healthz`). It has no image any more; run it from a checkout (`pip install -e .`), for example
