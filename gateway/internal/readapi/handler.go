@@ -542,7 +542,16 @@ func (a *API) human(q *request) (any, error) {
 	}
 	out := make([]Record, 0, len(items))
 	for i := len(items) - 1; i >= 0; i-- {
-		out = append(out, items[i])
+		it := items[i]
+		// A question whose answer starts a run keeps the task's original input for the people who may answer it. A notifier reads every
+		// team's questions to say that one waits, so it is not given the input (nor who read what, which is the gateway's own).
+		if st, ok := it["start"].(map[string]any); ok {
+			delete(st, "read_at")
+			if q.v.Role == RoleNotifier {
+				delete(st, "input")
+			}
+		}
+		out = append(out, it)
 	}
 	if truncated {
 		return Record{"items": out, "truncated": true}, nil

@@ -302,3 +302,9 @@ func (d DispatchDirectory) Groups(ctx context.Context, principal string) map[str
 	g, _ := d.B.Groups(ctx, principal)
 	return g
 }
+
+// GroupsErr is Groups with the failure said (dispatch.GroupsReader): the start of a run by an answer waits for the catalog instead of
+// taking an outage for "not a member".
+func (d DispatchDirectory) GroupsErr(ctx context.Context, principal string) (map[string]bool, error) {
+	return d.B.Groups(ctx, principal)
+}
