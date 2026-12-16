@@ -15,7 +15,7 @@ import (
 // validated against the schema: an entry that does not have the shape the schema gives it is dropped, so a malformed trigger
 // fires nothing.
 type Trigger struct {
-	Type string // manual | interval | event
+	Type string // manual | interval | event | answer
 	// interval
 	Every    string
 	Interval time.Duration
@@ -23,6 +23,9 @@ type Trigger struct {
 	BindingKey string
 	Match      map[string]string
 	MaxPerHour int // 0 until set: the bridge's default applies
+	// answer (answer.go): how long a question can be answered after it was asked, and how many runs answers may start in one task
+	KeepFor   time.Duration
+	MaxRounds int
 }
 
 // Limits of a trigger, from the schema.
@@ -71,6 +74,8 @@ func parseTriggers(raw []json.RawMessage, present bool) []Trigger {
 			BindingKey string          `json:"bindingKey"`
 			Match      json.RawMessage `json:"match"`
 			MaxPerHour json.RawMessage `json:"maxPerHour"`
+			KeepFor    *string         `json:"keepFor"`
+			MaxRounds  *int            `json:"maxRounds"`
 		}
 		if json.Unmarshal(r, &t) != nil {
 			continue
@@ -78,6 +83,10 @@ func parseTriggers(raw []json.RawMessage, present bool) []Trigger {
 		switch {
 		case t.Type == "manual":
 			out = append(out, Trigger{Type: "manual"})
+		case t.Type == "answer":
+			if tr, err := answerTrigger(t.KeepFor, t.MaxRounds); err == nil {
+				out = append(out, tr)
+			}
 		case t.Type == "interval":
 			if d, ok := ParseInterval(t.Every); ok {
 				out = append(out, Trigger{Type: "interval", Every: t.Every, Interval: d})

@@ -141,6 +141,9 @@ func ParseDoc(doc *OMap, baseline *tools.Registry) (*Definition, error) {
 	if err != nil {
 		return nil, err
 	}
+	if err := checkAnswerTrigger(doc, def); err != nil {
+		return nil, err
+	}
 	def.Doc = plain
 	return def, nil
 }
