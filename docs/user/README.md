@@ -80,7 +80,8 @@ plan.
   file in the app's own repository; the gateway loads it beside the bundled `agents/` (Autopilot M4). Its release is
   reviewed through the deployment gate (Clearance `review.py`).
 - **Answer an agent.** `human.request` questions arrive in the portal; the session's owner or the definition's `owner`
-  group answers. Freeze or end a session, and hold or release an agent's triggers, from the same pages.
+  group answers. For an agent with an `answer` trigger the answer also starts its next run, as the person who answered and with
+  the original input and the replies; the form says which round it is, or why no run starts. Freeze or end a session, and hold or release an agent's triggers, from the same pages.
 - **Use your own MCP client.** Sign in through people-dex (`tools/hangar_login.py`, the README's "Signing in as a
   person") and call Clearance's tools as yourself; Clearance enforces the definition's envelope, but your client is
   the agent. When you are done, `session_close` ends your session at once (it is recorded, and any runs it spawned

@@ -661,6 +661,75 @@ delegate's credentials, and the real reader against a fake clearance-api).
 - **Alert and RabbitMQ event triggers** are in the schema and have no reader in the Python gateway either (`EVENTS_RABBITMQ_ENABLED` refuses to
   start there and here); `GLIDEPATH_API_URL` is accepted only with `EVENTS_ENABLED`, because the glidepath tools (S5b) are not carried.
 
+## A person's answer starts the next run: the `answer` trigger (I-121, 2026-12-15)
+
+```yaml
+triggers:
+  - type: manual
+  - type: answer        # only for an agent of kind task that has human.request
+    keepFor: 72h        # how long a question can be answered after it was asked: m, h or d; default 72h, at most 7d
+    maxRounds: 10       # runs started by answers in one task; default 10, at most 20
+```
+
+A definition without it behaves as before, the question's expiry with its session included. The code is `definitions/answer.go`,
+`dispatch/answers.go`, `triggers/answer.go` and `pgstate/answers.go`.
+
+**The schema.** Only the Go gateway has this trigger. `agent-definition.schema.json` is a byte copy of the schema the pinned Clearance
+release publishes (the generators and CI hold it to that), so it is not edited: `withAnswerTrigger` adds the form when the validator is
+built, and keeps from the copy only the trigger forms that name their type. A misspelled trigger type is therefore refused here also when a
+later Clearance release accepts any type. **No definition may use the trigger until the pinned Clearance is v0.73.0 or later**: an earlier
+core refuses the definition set that has it.
+
+**Which questions start a run.** One asked by a person's in-cluster run: a top-level session with a run and a known input, of an agent whose
+live definition has the trigger. A child run's question does not (a new top-level run would leave its parent's budget), nor does one from a
+person's own MCP client (there is no run to start again) or from a Preflight candidate: those keep the old behaviour.
+
+**What happens.** Everything is decided per asking session, one at a time, and can be repeated from what the database says:
+
+1. *Save.* The answer is recorded in Clearance and saved, as always. It stands whatever follows.
+2. *Wait.* Nothing starts while the asking run is live (it can read answers itself), or while another of its questions is open. When the run
+   has read every answer, no other run starts. Reads are kept per answer.
+3. *Check.* At the start, not at the answer: the trigger is still in the definition, the person who gave the **last** answer may run the agent
+   (owner group or admin), the agent is not held, the person is under 30 runs a minute, and the input fits.
+4. *Claim.* One transaction writes the ledger row `answer:<asking session>` with the **new** session's id, raises the task's counter in
+   `gateway_task_rounds` (refused at `maxRounds`) and writes both on the questions.
+5. *Open and launch* as that person, in the same task, under that id. Clearance decides as for a run started by hand. A retry or a restart
+   uses the same id; there is never a second one.
+6. *Decide.* The ledger row and the questions, in one transaction.
+
+The expiry sweep's interval (`AUTOPILOT_EXPIRE_SECONDS`, 60) is also this one's: it picks up answers a crash left, questions that expired,
+asking runs that ended, and starts that wait for Clearance, the catalog or the rate. There is no setting of its own.
+
+**What the run is given.** The original input unchanged, then each question and its answer, marked as a reply from the named person that
+gives no permission and is only a claim. An AgentRun's input is 4 KiB in all, so when it does not fit the questions are cut to 200
+characters, and then both are left for the run to read with `human.request.get`; an answer is never cut. A run started by a person neither
+raises nor resets the counter. A claimed round is not given back when the start then fails.
+
+**A person ending, closing or freezing the asking run** closes its questions (`HR-CLOSED`, 410) and nothing starts. The breaker tripping by
+itself is not a freeze by a person.
+
+**What the API shows.** A question that starts a run has `start` in `GET /v1/human/requests` (`serve` and the read API), in the answer of
+`POST /v1/human/requests/{id}/answer`, and in `GET /v1/human/requests/{id}` (`serve`; new: one question, answered or not, for whoever may
+answer it, else 404). The POST waits up to 5 seconds for the run to start.
+
+| Key | Value |
+|---|---|
+| `input` | the task's original input (not given to a notifier on the read API) |
+| `round`, `max_rounds` | the round this answer starts, and the limit. On the read API a pending question's round is the one when it was asked |
+| `state` | `on_answer`, `waiting`, `starting`, `started` or `not_started` |
+| `reason` | why it waits or did not start; null otherwise |
+| `message` | the same for a person, in a sentence; null when there is no reason |
+| `session`, `run` | the new run's, once claimed and once started |
+
+| `state` | `reason` |
+|---|---|
+| `on_answer` | null, or `round-limit`: answering will start nothing |
+| `waiting` | `run-active`, `question-open`, `clearance-unreachable`, `rate-limited`, `groups-unknown`, `hold-unknown`, `run-backend`, `starting` |
+| `not_started` (final) | `held`, `round-limit`, `not-allowed`, `refused` (by Clearance), `read`, `session-ended`, `expired`, `trigger-removed`, `input-too-large`, `launch-failed`, `ended` (the new run was stopped before it started) |
+
+A hold and a refusal are final: releasing the hold later starts nothing, and the person starts the agent by hand. So is a launch whose
+`run.launch` record Clearance could not take: the run is removed (fail closed) and the claimed id is spent.
+
 ## What S5a carries: the read backends (2026-11-14)
 
 Five tools had a registry entry and no Go handler. They have one now, each the Python behaviour for the same inputs: the same
