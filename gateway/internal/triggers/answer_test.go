@@ -915,6 +915,36 @@ func TestLeavingTheGroupOrAHoldBeforeTheStartMeansNoRun(t *testing.T) {
 	}
 }
 
+// A gateway that starts without the agent's definition (the stored ones could not be read) decides nothing: the answer starts its run
+// once the definition is there, before the claim and after it.
+func TestAStartWaitsForTheDefinitionAfterARestart(t *testing.T) {
+	for name, dieAt := range map[string]string{"before the claim": "before-claim", "after the open": "after-open"} {
+		t.Run(name, func(t *testing.T) {
+			r := newAnswerRig(t, withAnswer)
+			sid := r.start("user:alice")
+			q := r.ask(sid, "go?")
+			r.finish(sid)
+			r.dieAt = dieAt
+			r.answer("user:alice", q, "yes")
+			defs := r.defs
+			r.defs = map[string]*definitions.Definition{}
+			r.restart()
+			r.a.Sweep()
+			row, _ := r.inbox.Get(context.Background(), q)
+			r.want(row.Start.View(), dispatch.StartWaiting, "definition-unknown")
+			if r.created() != 1 {
+				t.Fatal("a run started without a definition")
+			}
+			r.g.SetDefs(defs)
+			r.a.Sweep()
+			r.want(r.see("user:alice", q), dispatch.StartStarted, nil)
+			if r.created() != 2 || r.rounds(r.task(sid)) != 1 {
+				t.Fatal("not one run and one round")
+			}
+		})
+	}
+}
+
 // A hold saved while the run is being made takes the run away again.
 func TestAHoldDuringTheLaunchTakesTheRunAway(t *testing.T) {
 	r := newAnswerRig(t, withAnswer)

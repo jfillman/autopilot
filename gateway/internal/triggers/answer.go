@@ -272,7 +272,11 @@ func (s *start) prepare(ctx context.Context, asked []*dispatch.HumanRequest, by 
 	if last.AnsweredVia != nil {
 		via = *last.AnsweredVia
 	}
-	trig := s.G.Definitions()[s.agent].AnswerTrigger()
+	def := s.G.Definitions()[s.agent]
+	if def == nil { // deleted, or the stored definitions could not be read at start: the two look the same here, so nothing is decided
+		return false, s.wait(ctx, "definition-unknown", "The agent's definition is not loaded, so the run has not started; it is tried again.")
+	}
+	trig := def.AnswerTrigger()
 	if trig == nil {
 		return false, s.refuse(ctx, "refused", "trigger-removed", "The agent no longer starts on an answer."+byHand)
 	}
