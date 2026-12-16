@@ -155,6 +155,26 @@ type Session struct {
 	// that records nothing, which a trigger treats as "do not launch"). RunRemoved says why a run that was made was taken away again.
 	CloseReason *CloseReason
 	RunRemoved  *RunRemoved
+	// AnswerStart says the session's run was started by a person's answer (I-121), or nil. Set before the session's first save.
+	AnswerStart *AnswerStart
+}
+
+// AnswerStart is what a run that a person's answer started carries of the task it continues.
+type AnswerStart struct {
+	Asking    string   `json:"asking"` // the session whose questions were answered
+	Prompt    string   `json:"prompt"` // the task's original input, as the first run was given it
+	Round     int      `json:"round"`  // which run started by answers this is in its task
+	MaxRounds int      `json:"max_rounds"`
+	Questions []string `json:"questions,omitempty"` // every question asked in the task before this run, oldest first
+}
+
+func copyAS(a *AnswerStart) *AnswerStart {
+	if a == nil {
+		return nil
+	}
+	x := *a
+	x.Questions = append([]string(nil), a.Questions...)
+	return &x
 }
 
 // Lock guards the session's fields.
@@ -295,6 +315,8 @@ type Record struct {
 	// CloseReason and RunRemoved are the Go gateway's own keys (see Session); absent for a row the Python gateway wrote.
 	CloseReason *CloseReason `json:"close_reason,omitempty"`
 	RunRemoved  *RunRemoved  `json:"run_removed,omitempty"`
+	// AnswerStart is the Go gateway's own key; absent for a run no answer started.
+	AnswerStart *AnswerStart `json:"answer_start,omitempty"`
 }
 
 // IsoFormat is Python's datetime.isoformat for an aware UTC time.
@@ -332,7 +354,7 @@ func (s *Session) ToRecord() Record {
 		CreatedAt: s.CreatedAt.UTC().Format(IsoFormat), ExpiresAt: s.ExpiresAt.UTC().Format(IsoFormat),
 		ParentID: s.ParentID, Depth: s.Depth, TaskID: s.TaskID, Used: budgetsMap(&s.Used), Reserved: budgetsMap(&s.Reserved),
 		Children: nonNil(s.Children), Tripped: s.Tripped, TripReason: s.TripReason, Denials: s.Denials, Closed: s.Closed,
-		Run: s.Run, Input: s.Input, Outcome: s.Outcome, Usage: usage, Signals: signals, DeleteFail: copyDF(s.DeleteFail), LaunchedAt: copyTime(s.LaunchedAt), CloseReason: copyCR(s.CloseReason), RunRemoved: copyRR(s.RunRemoved)}
+		Run: s.Run, Input: s.Input, Outcome: s.Outcome, Usage: usage, Signals: signals, DeleteFail: copyDF(s.DeleteFail), LaunchedAt: copyTime(s.LaunchedAt), CloseReason: copyCR(s.CloseReason), RunRemoved: copyRR(s.RunRemoved), AnswerStart: copyAS(s.AnswerStart)}
 }
 
 // FromRecord is the inverse of ToRecord, for a row either gateway wrote.
@@ -356,7 +378,7 @@ func FromRecord(r Record) (*Session, error) {
 	return &Session{ID: r.ID, Principal: r.Principal, Agent: r.Agent, Limits: r.Limits, CreatedAt: created, ExpiresAt: expires,
 		ParentID: r.ParentID, Depth: r.Depth, TaskID: r.TaskID, Used: budgetsFrom(r.Used), Reserved: budgetsFrom(r.Reserved),
 		Children: r.Children, Tripped: r.Tripped, TripReason: r.TripReason, Denials: r.Denials, Closed: r.Closed, Run: r.Run,
-		Input: r.Input, Outcome: r.Outcome, Usage: usage, Signals: signals, DeleteFail: copyDF(r.DeleteFail), LaunchedAt: copyTime(r.LaunchedAt), CloseReason: copyCR(r.CloseReason), RunRemoved: copyRR(r.RunRemoved)}, nil
+		Input: r.Input, Outcome: r.Outcome, Usage: usage, Signals: signals, DeleteFail: copyDF(r.DeleteFail), LaunchedAt: copyTime(r.LaunchedAt), CloseReason: copyCR(r.CloseReason), RunRemoved: copyRR(r.RunRemoved), AnswerStart: copyAS(r.AnswerStart)}, nil
 }
 
 func parseTime(v string) (time.Time, error) {

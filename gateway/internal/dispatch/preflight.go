@@ -228,67 +228,15 @@ func (g *Gateway) runAgentAs(ctx context.Context, person, via, agent string, d *
 			return nil, &ControlError{"R024", fmt.Sprintf("%s is held until %s: %s", agent, core.Iso(h.Until), h.Reason), "Release the hold first.", 409}
 		}
 	}
-	now := g.Now()
-	newID := g.Store.NewID()
-	req := g.OpenRequest(&Principal{ID: person, Kind: "user", TierCeiling: 1}, d.Name, nil, "", newID, now)
-	req.Action.Properties.Run, req.Action.Properties.Via = true, via
-	v, err := g.Core.Evaluate(ctx, req)
-	var un *core.Unreachable
-	if errors.As(err, &un) {
-		v, err = core.OutageVerdict(un, nil), nil
-	}
+	s, err := g.openAs(ctx, person, via, agent, d, gate, nil)
 	if err != nil {
-		g.Store.GiveBack(newID)
 		return nil, err
 	}
-	if !v.Allow || v.Grant == nil {
-		g.Store.GiveBack(newID)
-		if v.Rule == core.OutageRule || v.Rule == core.RefusedRule {
-			return nil, &ControlError{v.Rule, v.Message, v.Hint, 503}
-		}
-		rule := v.Rule
-		if rule == "" {
-			rule = "R008"
-		}
-		return nil, &ControlError{rule, v.Message, v.Hint, 409}
-	}
-	if g.Store.Get(v.Grant.Session) != nil {
-		g.Store.GiveBack(newID)
-		return nil, &ControlError{core.RefusedRule, "Clearance's grant was refused", "", 503}
-	}
-	if why := checkOpenGrant(v.Grant, newID, person, d, now); why != "" {
-		g.Store.GiveBack(newID)
-		g.Log.Error("the core's grant for a person's run failed the gateway's own check: refused", "agent", d.Name, "why", why)
-		return nil, &ControlError{core.RefusedRule, "Clearance's grant was refused", "", 503}
-	}
-	var s *session.Session
-	if gate {
-		g.holdGate.RLock()
-		h, herr := g.holdForLocked(ctx, agent)
-		if herr == nil && h == nil {
-			s = g.Store.Adopt(v.Grant, now, nil, 0)
-		}
-		g.holdGate.RUnlock()
-		if herr != nil {
-			g.Store.GiveBack(newID)
-			return nil, herr
-		}
-		if h != nil {
-			g.Store.GiveBack(newID)
-			return nil, &ControlError{"R024", fmt.Sprintf("%s is held until %s: %s", agent, core.Iso(h.Until), h.Reason), "Release the hold first.", 409}
-		}
-	} else {
-		s = g.Store.Adopt(v.Grant, now, nil, 0)
-	}
-	g.flush(ctx, s)
 	prompt := strings.TrimSpace(text)
 	if prompt == "" {
 		prompt = "Carry out your instructions."
 	}
-	task := map[string]any{"prompt": prompt, "started_by": person}
-	if instructions != "" {
-		task["instructions"] = instructions
-	}
+	task := personInput(d, person, prompt)
 	out, lerr := g.Launch(ctx, s.ID, task)
 	if lerr != nil || !out.OK {
 		// A run that was not launched leaves no live session behind: nobody was told its id.
@@ -320,6 +268,101 @@ func (g *Gateway) runAgentAs(ctx context.Context, person, via, agent string, d *
 		view["preflight"], view["definition"], view["fingerprint"], view["limits"] = true, d.Name, fp, d.Limits
 	}
 	return view, nil
+}
+
+// answeredOpen is what an open that continues a task after a person's answer fixes: the session id written on the claim, the task, and
+// what the new session remembers of it.
+type answeredOpen struct {
+	ID, Task string
+	Start    *session.AnswerStart
+}
+
+// personInput is the input of a run a person starts (their own, or by an answer).
+func personInput(d *definitions.Definition, person, prompt string) map[string]any {
+	task := map[string]any{"prompt": prompt, "started_by": person}
+	if d.Instructions != nil && *d.Instructions != "" {
+		task["instructions"] = *d.Instructions
+	}
+	return task
+}
+
+// openAs opens and saves the session of a person's run: Clearance decides, the grant is checked, and with gate the agent's hold is
+// read again right before the session is adopted. ans is nil for a run the person starts themselves.
+func (g *Gateway) openAs(ctx context.Context, person, via, agent string, d *definitions.Definition, gate bool, ans *answeredOpen) (*session.Session, error) {
+	now := g.Now()
+	taskID, newID := "", ""
+	if ans != nil {
+		taskID, newID = ans.Task, ans.ID
+	} else {
+		newID = g.Store.NewID()
+	}
+	// An id written on an answer's claim is that claim's for good: it is never handed to another session.
+	giveBack := func() {
+		if ans == nil {
+			g.Store.GiveBack(newID)
+		}
+	}
+	req := g.OpenRequest(&Principal{ID: person, Kind: "user", TierCeiling: 1}, d.Name, nil, taskID, newID, now)
+	req.Action.Properties.Run, req.Action.Properties.Via = true, via
+	v, err := g.Core.Evaluate(ctx, req)
+	var un *core.Unreachable
+	if errors.As(err, &un) {
+		v, err = core.OutageVerdict(un, nil), nil
+	}
+	if err != nil {
+		giveBack()
+		return nil, err
+	}
+	if !v.Allow || v.Grant == nil {
+		giveBack()
+		if v.Rule == core.OutageRule || v.Rule == core.RefusedRule {
+			return nil, &ControlError{v.Rule, v.Message, v.Hint, 503}
+		}
+		rule := v.Rule
+		if rule == "" {
+			rule = "R008"
+		}
+		return nil, &ControlError{rule, v.Message, v.Hint, 409}
+	}
+	if g.Store.Get(v.Grant.Session) != nil {
+		giveBack()
+		return nil, &ControlError{core.RefusedRule, "Clearance's grant was refused", "", 503}
+	}
+	why := checkOpenGrant(v.Grant, newID, person, d, now)
+	if why == "" && taskID != "" && v.Grant.TaskID != taskID {
+		why = "the grant is for another task than the one asked for"
+	}
+	if why != "" {
+		giveBack()
+		g.Log.Error("the core's grant for a person's run failed the gateway's own check: refused", "agent", d.Name, "why", why)
+		return nil, &ControlError{core.RefusedRule, "Clearance's grant was refused", "", 503}
+	}
+	var s *session.Session
+	if gate {
+		g.holdGate.RLock()
+		h, herr := g.holdForLocked(ctx, agent)
+		if herr == nil && h == nil {
+			s = g.Store.Adopt(v.Grant, now, nil, 0)
+		}
+		g.holdGate.RUnlock()
+		if herr != nil {
+			giveBack()
+			return nil, herr
+		}
+		if h != nil {
+			giveBack()
+			return nil, &ControlError{"R024", fmt.Sprintf("%s is held until %s: %s", agent, core.Iso(h.Until), h.Reason), "Release the hold first.", 409}
+		}
+	} else {
+		s = g.Store.Adopt(v.Grant, now, nil, 0)
+	}
+	if ans != nil {
+		s.Lock()
+		s.AnswerStart = ans.Start
+		s.Unlock()
+	}
+	g.flush(ctx, s)
+	return s, nil
 }
 
 // useCandidate registers a candidate definition under its run name for the duration of one request and returns the function that

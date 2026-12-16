@@ -31,7 +31,7 @@ const (
 var States = []string{"claimed", "launched", "deduped", "braked", "held", "refused", "launch-failed", "missed"}
 
 // Vias are the paths a trigger arrives by.
-var Vias = []string{"stream", "recent", "reconcile", "schedule", "rabbitmq"}
+var Vias = []string{"stream", "recent", "reconcile", "schedule", "rabbitmq", "answer"}
 
 func oneOf(set []string, s string) bool {
 	for _, x := range set {

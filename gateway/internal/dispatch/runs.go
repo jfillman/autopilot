@@ -917,6 +917,9 @@ func (g *Gateway) CloseSession(ctx context.Context, token, sessionID string, rea
 	}
 	touched = append(touched, g.deleteRuns(ctx, s, s, "closed", nil)...)
 	g.flush(ctx, touched...)
+	if p.Kind == "user" {
+		g.closeQuestions(ctx, s.ID)
+	}
 	deleted := []string{}
 	for _, sid := range withRuns {
 		x := g.Store.Get(sid)

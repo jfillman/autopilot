@@ -112,12 +112,16 @@ type Gateway struct {
 	// Inbox keeps human.request's questions (nil: no inbox, and the two tools have no handler); Directory resolves a person's
 	// groups (nil: only a session's owner and the admins act); Delegates are the principals (globs) that may act for a person
 	// they name; Admins are the principals (globs) that may manage every agent.
-	Inbox     InboxStore
-	Directory Directory
-	Delegates []string
-	Admins    []string
-	Holds     HoldStore // nil: this deployment keeps no holds
-	Events    EventsStore
+	Inbox InboxStore
+	// Answers keeps what a question needs to start the agent's next run (answers.go), and OnAnswered is told of an answer that may
+	// start one (triggers.AnswerStarter.Answered). Both or neither: without them an answer trigger does nothing.
+	Answers    AnswerStore
+	OnAnswered func(ctx context.Context, askingSession string)
+	Directory  Directory
+	Delegates  []string
+	Admins     []string
+	Holds      HoldStore // nil: this deployment keeps no holds
+	Events     EventsStore
 	// PreflightCases are the cases a candidate is scored against, by id; PreflightLedger keeps the latest result per definition.
 	PreflightCases  map[string]*Case
 	PreflightLedger *PreflightLedger

@@ -31,6 +31,25 @@ const goLostSchema = `CREATE TABLE IF NOT EXISTS gateway_lost_outcome (
   id boolean PRIMARY KEY DEFAULT true CHECK (id),
   lost_at timestamptz NOT NULL)`
 
+// goAnswerSchema is what a run started by a person's answer needs (I-121): the round counter of each task, and the trigger ledger's `via`
+// taking 'answer'. The ledger's CHECK is replaced only when it does not know the value yet, because ALTER TABLE takes an ACCESS EXCLUSIVE
+// lock. Additive and idempotent: an older gateway reads and writes both tables as before. answerSchemaPresent is the same question for Migrate.
+const goAnswerSchema = `CREATE TABLE IF NOT EXISTS gateway_task_rounds (
+  task_id text PRIMARY KEY,
+  rounds integer NOT NULL CHECK (rounds > 0),
+  updated_at timestamptz NOT NULL);
+DO $$ BEGIN
+  IF NOT ` + viaKnowsAnswer + ` THEN
+    ALTER TABLE gateway_trigger_launches DROP CONSTRAINT IF EXISTS gateway_trigger_launches_via_check,
+      ADD CONSTRAINT gateway_trigger_launches_via_check CHECK (via IN ('stream', 'recent', 'reconcile', 'schedule', 'rabbitmq', 'answer'));
+  END IF;
+END $$`
+
+const viaKnowsAnswer = `EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('gateway_trigger_launches')
+    AND conname = 'gateway_trigger_launches_via_check' AND pg_get_constraintdef(oid) LIKE '%''answer''%')`
+
+const answerSchemaPresent = `SELECT to_regclass('gateway_task_rounds') IS NOT NULL AND ` + viaKnowsAnswer
+
 //go:embed schema.sql
 var schema string
 
@@ -83,7 +102,7 @@ func Open(ctx context.Context, dsn string, maxConns int32) (*State, error) {
 		s.Close(ctx)
 		return nil, fmt.Errorf("schema: %w", err)
 	}
-	for _, stmt := range []string{goSchema, goLostSchema} {
+	for _, stmt := range []string{goSchema, goLostSchema, goAnswerSchema} {
 		if _, err := pool.Exec(ctx, stmt); err != nil {
 			s.Close(ctx)
 			return nil, fmt.Errorf("schema: %w", err)

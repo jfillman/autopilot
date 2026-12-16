@@ -123,6 +123,10 @@ func (i *Inbox) CountPending(ctx context.Context, sessionID string, now time.Tim
 // Prune deletes the requests that expired before the cutoff.
 func (i *Inbox) Prune(ctx context.Context, before time.Time) (int, error) {
 	tag, err := i.st.Pool.Exec(ctx, "DELETE FROM gateway_human_requests WHERE expires_at < $1", before)
+	if err == nil {
+		// A task's round counter outlives every question that could still start a run in it (a question is kept for 7 days at most).
+		_, err = i.st.Pool.Exec(ctx, "DELETE FROM gateway_task_rounds WHERE updated_at < $1", before)
+	}
 	return int(tag.RowsAffected()), err
 }
 

@@ -507,7 +507,8 @@ func serve(_ []string) int {
 	if cfg.reads.backstageURL != "" {
 		directory = readapi.DispatchDirectory{B: readapi.NewBackstage(cfg.reads.backstageURL, cfg.reads.backstageTokenFile)}
 	}
-	g.SetInbox(pgstate.NewInbox(st), directory, cfg.delegates)
+	inbox := pgstate.NewInbox(st)
+	g.SetInbox(inbox, directory, cfg.delegates)
 	g.Admins = cfg.admins
 	g.Holds = pgstate.NewHolds(st)
 	// The holds are read before anything is served or triggered. Until they have been, every open and launch fails closed (a hold that
@@ -591,6 +592,12 @@ func serve(_ []string) int {
 		log.Error("triggers: " + err.Error())
 		return 2
 	}
+	// A person's answer starts the agent's next run when the agent's definition says so (its `answer` trigger). Always on: the trigger is the
+	// switch. The sweep runs as often as the expiry sweep.
+	starter := triggers.NewAnswerStarter(ctx, g, inbox, trigM, log, cfg.expireEvery)
+	g.Answers, g.OnAnswered = inbox, starter.Answered
+	loops.Add(1)
+	go func() { defer loops.Done(); starter.Run() }()
 	errc := make(chan error, len(servers))
 	for _, s := range servers {
 		go func() { errc <- s.ListenAndServe() }()
