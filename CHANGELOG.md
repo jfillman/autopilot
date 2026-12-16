@@ -5,6 +5,10 @@ says what each gateway tag adds. The manager cuts the tags.
 
 ## Unreleased
 
+### Fixed (I-122: `airframe.apply` no longer refuses a file it wrote itself)
+- Go gateway: applying an unchanged plan again was refused with `APPLY-CONFLICT` when the file held a list of objects (`env`, `rollout.steps`), and the refusal said a person had set the values. `plPyEq` compared ordered mappings but not `map[string]any`, the form `definitions.Plain` gives them, so two equal objects always counted as different. It now compares both; an unchanged file is left alone, and a list that really differs is still a conflict. The Python gateway was not affected.
+- Tests: `gateway/internal/backends/airframe_rerun_test.go` (`TestApplyAgainOnItsOwnMergedFileWritesNothing`, `TestADifferentListIsStillAConflict`).
+
 ### Changed (a failed reconcile sweep says why; Preflight cases for `parachute` and `researcher`)
 - Go gateway: a failed reconcile sweep logged only the Go type of its error (`err=*fmt.wrapError`), because `errKind` returns the type for any error it does not know. `GetJSON`'s failures are now a `safeError` (text written from fixed words, the constant path, a status code or an `errKind` class: no URL query, header or response body) that `errKind` returns whole, so the log reads `err="/v1/runs: HTTP 503"` or `"/v1/runs: connection refused"`. `errKind` also names a refused or reset connection. Any other error is still only its type. Tests: `gateway/internal/triggers/errkind_test.go`, `reconcile_log_test.go`.
 - Preflight: three cases with scripted good and seeded bad runs, `parachute-plans-then-applies`, `parachute-stops-on-bad-spec` (the bad AppSpec gives `AF-SPEC-001` and no `airframe.apply`) and `researcher-reads-before-it-answers`; `autopilot preflight run --all` now scores 9. See `docs/admin/preflight.md` for why no check requires `airframe.apply`. No definition or engine change.
