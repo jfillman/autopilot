@@ -82,7 +82,7 @@ test = [
 [package.metadata]
 requires-dist = [
     { name = "anthropic", marker = "extra == 'test'", specifier = ">=0.40,<3" },
-    { name = "clearance-core-client", url = "https://github.com/jfillman/clearance/releases/download/v0.73.1/clearance_core_client-0.73.1-py3-none-any.whl" },
+    { name = "clearance-core-client", url = "https://github.com/jfillman/clearance/releases/download/v0.74.0/clearance_core_client-0.74.0-py3-none-any.whl" },
     { name = "jsonschema", specifier = ">=4.20" },
     { name = "langgraph", marker = "extra == 'test'", specifier = ">=1.2,<2" },
     { name = "mcp", specifier = ">=2" },
@@ -350,10 +350,10 @@ wheels = [
 
 [[package]]
 name = "clearance-core-client"
-version = "0.73.1"
-source = { url = "https://github.com/jfillman/clearance/releases/download/v0.73.1/clearance_core_client-0.73.1-py3-none-any.whl" }
+version = "0.74.0"
+source = { url = "https://github.com/jfillman/clearance/releases/download/v0.74.0/clearance_core_client-0.74.0-py3-none-any.whl" }
 wheels = [
-    { url = "https://github.com/jfillman/clearance/releases/download/v0.73.1/clearance_core_client-0.73.1-py3-none-any.whl", hash = "sha256:25736bfa0bb261e201de636057b34c0c3a7602732684a8b80a883c004008070f" },
+    { url = "https://github.com/jfillman/clearance/releases/download/v0.74.0/clearance_core_client-0.74.0-py3-none-any.whl", hash = "sha256:1af39ee5fc8abb4f181735a69b7b2a015f2dbd3839293927d869ce0fe0106607" },
 ]
 
 [package.metadata]
