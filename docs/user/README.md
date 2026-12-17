@@ -47,7 +47,11 @@ plan.
   A spec the chart rejects (`examples/parachute-bad.appspec.yaml`) opens nothing and says which field.
   `agents/parachute.yaml` is the narrow test agent and only takes `parachute`; `agents/app-provisioner.yaml` does the same
   for any app (`examples/app-provisioner.appspec.yaml`) and can start from a plain-language request, asking you when
-  something is ambiguous. Both stop at every PR for you to merge.
+  something is ambiguous. Both stop at every PR for you to merge. With `app-provisioner`, merge the PR and then answer its question
+  (any words will do): the answer starts its next run, which checks on GitHub that the PR is merged and opens the next one. The JSON at
+  the end of a question is the AppSpec it carries to that run; leave it alone. You have 7 days to answer, and answers start at most 15
+  runs. After that, or if the AppSpec is too long for a question, start the agent yourself with the RESUME PROMPT from its last report.
+  `parachute` is always started again that way.
 
 - **Propose a release through Glidepath.** An agent with `glidepath.promote` or `glidepath.rollback`
   (`agents/release-proposer.yaml`) proposes a promotion to the next Flight environment, or a rollback to one of the

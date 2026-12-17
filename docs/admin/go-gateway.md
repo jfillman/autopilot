@@ -684,7 +684,7 @@ A definition without it behaves as before, the question's expiry with its sessio
 release publishes (the generators and CI hold it to that), so it is not edited: `withAnswerTrigger` adds the form when the validator is
 built, and keeps from the copy only the trigger forms that name their type. A misspelled trigger type is therefore refused here also when a
 later Clearance release accepts any type. **No definition may use the trigger until the pinned Clearance is v0.73.0 or later**: an earlier
-core refuses the definition set that has it.
+core refuses the definition set that has it. The bundled `app-provisioner` uses it, so the core a gateway publishes to must be that new too.
 
 **Which questions start a run.** One asked by a person's in-cluster run: a top-level session with a run and a known input, of an agent whose
 live definition has the trigger. A child run's question does not (a new top-level run would leave its parent's budget), nor does one from a
@@ -708,7 +708,8 @@ asking runs that ended, and starts that wait for Clearance, the catalog or the r
 
 **What the run is given.** The original input unchanged, then each question and its answer, marked as a reply from the named person that
 gives no permission and is only a claim. An AgentRun's input is 4 KiB in all, so when it does not fit the questions are cut to 200
-characters, and then both are left for the run to read with `human.request.get`; an answer is never cut. A run started by a person neither
+characters, and then both are left for the run to read with `human.request.get`; an answer is never cut. What an earlier run worked out is
+not given: an agent that needs it puts it in its question (at most 2000 characters), as `app-provisioner` does with its AppSpec. A run started by a person neither
 raises nor resets the counter. A claimed round is not given back when the start then fails.
 
 **A person ending, closing or freezing the asking run** closes its questions (`HR-CLOSED`, 410) and nothing starts. The breaker tripping by

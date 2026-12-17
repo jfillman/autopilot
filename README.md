@@ -544,8 +544,9 @@ is the intent; `examples/parachute-bad.appspec.yaml` is the seeded bad run (a va
 `agents/app-provisioner.yaml` is the general counterpart, added beside parachute rather than replacing it: parachute stays the
 narrow A-3 test agent (app `parachute` only), and app-provisioner stands up any app from an AppSpec (or a plain-language
 request it first turns into one with `airframe.capabilities`, `explain` and `plan`, asking with `human.request` when
-anything is ambiguous) with any option the planner supports, through the same `airframe.apply`. It has parachute's tools,
-limits and runtime pin; only the scope is wider (`airframe.apps: ["*"]`, `repos.allow: ["jfillman/*"]`), which is more
+anything is ambiguous) with any option the planner supports, through the same `airframe.apply`. A person's answer starts its next
+run (the `answer` trigger, `docs/admin/go-gateway.md`), with the AppSpec carried in the question. It has parachute's tools,
+limits and runtime pin; its scope is wider (`airframe.apps: ["*"]`, `repos.allow: ["jfillman/*"]`), which is more
 authority than parachute has and is why a person reviews it. What bounds it is unchanged: T1, PRs only, no merge or push
 tool, a person merging every PR, and glidepath-api's check of the app's `cicd.yaml` change. Unlike parachute it sets
 `profile.airframe.proposeFlight: true`, so it opens the Flight half too, as PRs only a person may merge. `examples/app-provisioner.appspec.yaml` is an example intent (a python app, `inventory-api`, with
