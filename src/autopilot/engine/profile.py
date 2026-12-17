@@ -15,6 +15,9 @@ from .tiers import Tier
 
 PLACEHOLDER_DIGEST = re.compile(r"@sha256:0{64}$")
 SCHEMA_PATH = Path(__file__).resolve().parent / "schemas" / "agent-definition.schema.json"
+# Autopilot's own profile sections (glidepath, airframe), layered on Clearance's published schema. The file is
+# gateway/internal/definitions/agent-definition.overlay.json, which the Go gateway embeds; this path is a link to it.
+OVERLAY_PATH = Path(__file__).resolve().parent / "schemas" / "agent-definition.overlay.json"
 
 # Always denied, for every agent, in addition to whatever a definition adds. A definition
 # can extend this list but cannot shrink it: an agent must never be able to edit the
@@ -91,8 +94,25 @@ class AgentDefinition:
         return "cluster" if self.image else "client"
 
 
+def with_overlay(schema: dict, overlay: dict) -> dict:
+    """The definition schema with Autopilot's overlay layered on it (as the Go gateway's withOverlay does): each key of
+    overlay["profile"]["properties"] is added after Clearance's sections, which must not name it already, and every other
+    key of overlay["profile"] replaces Clearance's in place (additionalProperties false closes the profile again)."""
+    profile = schema["properties"]["profile"]
+    for key, value in overlay["profile"].items():
+        if key != "properties":
+            profile[key] = value
+            continue
+        for name, section in value.items():
+            if name in profile["properties"]:
+                raise ValueError(f"the definition schema already names profile.{name}; the overlay must not add it again")
+            profile["properties"][name] = section
+    return schema
+
+
 def _schema() -> dict:
-    return json.loads(SCHEMA_PATH.read_text())
+    """The schema a definition is validated against: Clearance's, with Autopilot's overlay."""
+    return with_overlay(json.loads(SCHEMA_PATH.read_text()), json.loads(OVERLAY_PATH.read_text()))
 
 
 def parse(doc: dict[str, Any]) -> AgentDefinition:

@@ -1,7 +1,8 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://clearance.hangarplatform.dev/schemas/agent-definition/v1.json",
   "title": "AgentDefinition",
-  "description": "Durable definition of an agent workload. Lives in git and is reviewed like any other change. Raising authority means a commit; a run can only narrow what is here.",
+  "description": "An agent definition: the durable envelope of an agent workload, kept in git and reviewed like any other change. Raising authority means a commit; a run can only narrow what is here. Clearance validates a definition against this schema, decides each pin and tiers a definition change.",
   "type": "object",
   "additionalProperties": false,
   "required": [
@@ -21,12 +22,12 @@
       "minLength": 1,
       "maxLength": 200,
       "pattern": "^[^\\n\\r]+$",
-      "description": "One line: what the agent is for. Shown wherever the agent is listed (Tower, clearance-api GET /v1/agents, the MCP agents_list tool). Not a policy."
+      "description": "One line: what the agent is for. Shown wherever the agent is listed. Not a policy."
     },
     "owner": {
       "type": "string",
       "pattern": "^group:[a-z0-9][a-z0-9-]*/[a-z0-9][a-z0-9._-]*$",
-      "description": "The team that owns this agent: a Backstage group ref (group:<namespace>/<name>). Its members may answer the agent's human.request questions, as the session's owner may (clearance inbox.py)."
+      "description": "The team that owns this agent: a group ref (group:<namespace>/<name>). Its members may answer the agent's human.request questions, as the session's owner may."
     },
     "kind": {
       "enum": [
@@ -72,7 +73,9 @@
     },
     "profile": {
       "type": "object",
-      "additionalProperties": false,
+      "additionalProperties": {
+        "type": "object"
+      },
       "required": [
         "tierCeiling",
         "tools",
@@ -112,7 +115,7 @@
             },
             "fieldAllow": {
               "type": "array",
-              "description": "AF-9a: JSON-pointer glob patterns (e.g. /env, /components/*/spec). If non-empty, a changed field outside this file-content-relative diff must match one of these or it's a violation - narrows what an agent may touch inside an otherwise-writable file, on top of denyPaths' whole-file scope.",
+              "description": "JSON-pointer glob patterns (e.g. /env, /components/*/spec). If non-empty, a changed field outside this file-content-relative diff must match one of these or it's a violation - narrows what an agent may touch inside an otherwise-writable file, on top of denyPaths' whole-file scope.",
               "items": {
                 "type": "string",
                 "pattern": "^/"
@@ -120,7 +123,7 @@
             },
             "fieldDeny": {
               "type": "array",
-              "description": "AF-9a: JSON-pointer glob patterns always denied on top of BASELINE_DENY_FIELDS, regardless of fieldAllow.",
+              "description": "JSON-pointer glob patterns always denied on top of the deployment's baseline deny fields, regardless of fieldAllow.",
               "items": {
                 "type": "string",
                 "pattern": "^/"
@@ -204,42 +207,9 @@
               "uniqueItems": true
             }
           }
-        },
-        "glidepath": {
-          "type": "object",
-          "additionalProperties": false,
-          "description": "Which apps the glidepath.* tools may read. Globs over app names; none listed means none.",
-          "properties": {
-            "apps": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "pattern": "^[a-z0-9*][a-z0-9*-]{0,62}$"
-              },
-              "uniqueItems": true
-            }
-          }
-        },
-        "airframe": {
-          "type": "object",
-          "additionalProperties": false,
-          "description": "Which apps the airframe.* tools may read (XR status, Argo CD Application, Rollout). Globs over app names; none listed means none.",
-          "properties": {
-            "apps": {
-              "type": "array",
-              "items": {
-                "type": "string",
-                "pattern": "^[a-z0-9*][a-z0-9*-]{0,62}$"
-              },
-              "uniqueItems": true
-            },
-            "proposeFlight": {
-              "type": "boolean",
-              "description": "May this agent's airframe.apply also open the Flight half of an AppSpec (the production environments in cicd.yaml and their values in gitops-<app>) as pull requests marked for a person to merge. Unset or false: a call that asks for it is refused (R025). It opens nothing a person does not merge."
-            }
-          }
         }
-      }
+      },
+      "description": "What the agent may do. Clearance reads the sections named here. Any other key is a section a platform adds for its own policy: it must be an object, and Clearance passes it through unread (a policy bundle may read it)."
     },
     "runtime": {
       "type": "object",
@@ -387,7 +357,7 @@
               "source",
               "bindingKey"
             ],
-            "description": "A Glidepath event (glidepath-api GET /v1/events): bindingKey matches the envelope's routingKey <app>.<subject>.<predicate> with AMQP topic semantics; match keys are dotted paths into the CDEvent (e.g. subject.content.outcome), each equal to its string value.",
+            "description": "An event from the CI/CD event source: bindingKey matches the event's routing key <app>.<subject>.<predicate> with AMQP topic semantics; match keys are dotted paths into the CDEvent (e.g. subject.content.outcome), each equal to its string value.",
             "properties": {
               "type": {
                 "const": "event"
@@ -416,9 +386,31 @@
                 "maximum": 600
               }
             }
+          },
+          {
+            "type": "object",
+            "required": [
+              "type"
+            ],
+            "description": "A trigger type a platform adds: any lower-case word but the types named above, with any other fields. Clearance passes it through unread, and any change to it counts as a change in authority.",
+            "properties": {
+              "type": {
+                "type": "string",
+                "pattern": "^[a-z][a-z0-9-]{1,40}$",
+                "not": {
+                  "enum": [
+                    "manual",
+                    "interval",
+                    "alert",
+                    "event"
+                  ]
+                }
+              }
+            }
           }
         ]
-      }
+      },
+      "description": "What starts the agent. The types named here (manual, interval, alert, event) are closed: a field one does not name is refused."
     }
   }
 }
