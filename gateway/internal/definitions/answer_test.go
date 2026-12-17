@@ -95,3 +95,31 @@ func TestAnOpenTriggerFormInTheCopiedSchemaDoesNotOpenThisOne(t *testing.T) {
 		}
 	}
 }
+
+// The schema the validator reads is Clearance's with the overlay: `$id` is an annotation, the profile is closed again and names
+// Autopilot's sections after Clearance's, and the overlay may not add a section Clearance already names.
+func TestSchemaHasTheOverlay(t *testing.T) {
+	if theSchema.M["$id"] == nil {
+		t.Fatal("the pinned Clearance schema has an $id; this test expects it")
+	}
+	profile := theSchema.M["properties"].(*OMap).M["profile"].(*OMap)
+	if profile.M["additionalProperties"] != false {
+		t.Fatalf("the profile is not closed: additionalProperties %v", profile.M["additionalProperties"])
+	}
+	keys := profile.M["properties"].(*OMap).Keys
+	if n := len(keys); n < 2 || keys[n-2] != "glidepath" || keys[n-1] != "airframe" {
+		t.Fatalf("the profile's sections are %v, want glidepath and airframe last", keys)
+	}
+	v, err := DecodeJSON(schemaJSON)
+	if err != nil {
+		t.Fatal(err)
+	}
+	root := v.(*OMap)
+	withOverlay(root)
+	defer func() {
+		if recover() == nil {
+			t.Fatal("an overlay that adds a section the schema already names did not panic")
+		}
+	}()
+	withOverlay(root)
+}

@@ -1,0 +1,42 @@
+{
+  "$comment": "Autopilot's own sections of an agent definition, layered on the schema the pinned Clearance release publishes (agent-definition.schema.json, a byte copy of it). This file is the only place they are written: the Go gateway embeds it (gateway/internal/definitions/overlay.go), the Python reference reads it through the link src/autopilot/engine/schemas/agent-definition.overlay.json (engine/profile.py), and the generators read the layered schema from there. Each key of `profile.properties` is added to the profile's sections (Clearance's schema must not name it already), and every other key of `profile` replaces Clearance's: additionalProperties false closes the profile again, so a section nobody names is refused, as before Clearance v0.72.0.",
+  "profile": {
+    "additionalProperties": false,
+    "properties": {
+      "glidepath": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Which apps the glidepath.* tools may read. Globs over app names; none listed means none.",
+        "properties": {
+          "apps": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9*][a-z0-9*-]{0,62}$"
+            },
+            "uniqueItems": true
+          }
+        }
+      },
+      "airframe": {
+        "type": "object",
+        "additionalProperties": false,
+        "description": "Which apps the airframe.* tools may read (XR status, Argo CD Application, Rollout). Globs over app names; none listed means none.",
+        "properties": {
+          "apps": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "pattern": "^[a-z0-9*][a-z0-9*-]{0,62}$"
+            },
+            "uniqueItems": true
+          },
+          "proposeFlight": {
+            "type": "boolean",
+            "description": "May this agent's airframe.apply also open the Flight half of an AppSpec (the production environments in cicd.yaml and their values in gitops-<app>) as pull requests marked for a person to merge. Unset or false: a call that asks for it is refused (R025). It opens nothing a person does not merge."
+          }
+        }
+      }
+    }
+  }
+}

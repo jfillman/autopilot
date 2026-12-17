@@ -41,6 +41,7 @@ func mustSchema() *OMap {
 	if !ok {
 		panic("the definition schema is not an object")
 	}
+	withOverlay(root)
 	withAnswerTrigger(root)
 	checkKeywords(root)
 	return root
@@ -55,6 +56,9 @@ var known = map[string]bool{
 	// annotations.
 	"$ref": true, "anyOf": true, "allOf": true, "not": true, "exclusiveMinimum": true, "minItems": true, "maxProperties": true,
 	"format": true, "$defs": true, "default": true, "$comment": true,
+	// Clearance's schema names itself (v0.72.0 on). jsonschema resolves a $ref against it; the schema has no relative $ref, so here it
+	// is an annotation.
+	"$id": true,
 }
 
 func isKnownKeyword(k string) bool { return known[k] || strings.HasPrefix(k, "x-") }
