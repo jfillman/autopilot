@@ -5,6 +5,10 @@ built), `runtime-v*` and `runtime-<name>-v*`; this file says what each gateway t
 
 ## Unreleased
 
+### Changed (Clearance moves from v0.64.0 to v0.73.1: the Python and Go clients, the test core and the definition schema)
+- The Clearance pin is now v0.73.1 in `CLEARANCE_REF` of `test.yaml` and `gateway-go-image.yaml`, the Python client wheel in `pyproject.toml` and `uv.lock` (sha256 from the release's `SHA256SUMS`), and `github.com/jfillman/clearance` in `gateway/go.mod` and `go.sum`. `agent-definition.schema.json` (both copies) is the one that release publishes.
+- That schema is Clearance's own since v0.72.0. It has an `$id`, it no longer names the profile sections `airframe` and `glidepath` (any other section is an object that Clearance passes through unread), and since v0.73.0 it takes trigger types it does not know. A core of v0.73.0 or later is what the `answer` trigger needs.
+
 ### Fixed (I-123: a run uses the model its definition lists)
 - Go gateway: nothing told a run which model to use, so it used the runtime's default (`claude-sonnet-5-5`) whatever its definition listed, while its records named the definition's first model. The gateway now puts the model in the run's input: the first one listed that the session may use, or the one the caller's input names. A model that is not listed is refused at launch or spawn (`R008`), and `model_version` on the run's records is the model it was given. Every shipped agent lists only the default, so none changes model. Their inputs grow by about 28 characters within the 4 KiB limit. A session's row gains `run_model`; an older gateway ignores it. Runtimes are unchanged.
 
