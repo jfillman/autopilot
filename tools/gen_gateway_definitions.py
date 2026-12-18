@@ -682,7 +682,7 @@ def scenarios() -> list[dict]:
     return out
 
 
-SCHEMA = json.loads(SCHEMA_SRC.read_text())
+SCHEMA = profile._schema()   # Clearance's schema with Autopilot's overlay (agent-definition.overlay.json)
 NOT_ACCEPTABLE = f"agents/gate-triage.yaml is not acceptable: "
 NOT_YAML = f"agents/gate-triage.yaml is not valid YAML: "
 
@@ -766,6 +766,15 @@ def deviations() -> None:
     for c in CASES:
         if c["group"] == "yaml-strict" and "go" not in c:
             go(c["name"], {"rejected_prefix": NOT_ACCEPTABLE}, strict)
+    closed = ("the trigger types are closed: Clearance's schema (v0.73.0 on) passes a trigger type it does not know, and refuses a known type that "
+              "does not fit its form in other words; the Go gateway keeps only the forms that name their type, plus the answer trigger it adds "
+              "(answer.go), so a misspelled type is refused here as it was before Clearance opened them")
+    anyof = lambda i, v: {"rejected": f"schema: gate-triage: triggers/{i}: {v!r} is not valid under any of the given schemas"}
+    go("trigger: interval missing every", anyof(0, {"type": "interval"}), closed)
+    go("trigger: manual with an extra", anyof(0, {"type": "manual", "x": 1}), closed)
+    go("trigger: unknown type", anyof(0, {"type": "cron"}), closed)
+    go("trigger: event without source", anyof(0, {"type": "event", "bindingKey": "a"}), closed)
+    go("trigger: two triggers one bad", anyof(1, {"type": "cron"}), closed)
     synt = "the YAML parser's own message differs (libyaml's wording vs Python's)"
     for n in ("yaml: invalid flow sequence", "yaml: a tab for indentation"):
         go(n, {"rejected_prefix": NOT_YAML}, synt)

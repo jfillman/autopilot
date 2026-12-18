@@ -59,7 +59,7 @@ touched what the Go gateway carries and are now in Go, each with a test:
 
 | Python change | In Go now |
 |---|---|
-| The decision path's attempt timeout 250 ms to 1 s, `CLEARANCE_CORE_TIMEOUT`, retry and breaker named | `core.ClientOptions`, `CLEARANCE_CORE_TIMEOUT` (0.05 to 30, a bad value refuses to start); the Go client is v0.64.0 (it was v0.31.0 while CI and Python were on v0.44.0, then v0.44.0 until v0.63.0, then v0.63.0) |
+| The decision path's attempt timeout 250 ms to 1 s, `CLEARANCE_CORE_TIMEOUT`, retry and breaker named | `core.ClientOptions`, `CLEARANCE_CORE_TIMEOUT` (0.05 to 30, a bad value refuses to start); the Go client is v0.74.0 (it was v0.31.0 while CI and Python were on v0.44.0, then v0.44.0 until v0.63.0, then v0.63.0) |
 | Run pods' token audience: `AUTOPILOT_RUN_AUDIENCES` (default `autopilot`); TokenReview asks for the whole set and accepts a token carrying any | `auth.Workload.Audiences`, `AUTOPILOT_RUN_AUDIENCES`. `AUTOPILOT_AUDIENCE` stays Tower's foreign-token audience (S1) and no longer picks what a workload token is checked for |
 | A backend failure: the outcome reads `error:<Class>: <evidence>`, the agent gets `backend error: <agent message>` when the error offers one, the gateway logs session, tool and evidence | `dispatch.ErrorResult`, `BackendError`, `logBackendFailure`; the Prometheus and Loki errors carry the Python `ReadError`'s text and class name |
 | `Session.signals` (what the session's calls did, for a run's warnings) | kept whole across a load and a save, so a session the Python gateway wrote keeps it; the counting itself is S2 |
@@ -686,6 +686,14 @@ built, and keeps from the copy only the trigger forms that name their type. A mi
 later Clearance release accepts any type. **No definition may use the trigger until the pinned Clearance is v0.73.0 or later**: an earlier
 core refuses the definition set that has it.
 
+**Autopilot's profile sections.** Since Clearance v0.72.0 its schema names only the profile sections Clearance reads and passes any other
+object through unread. `profile.glidepath` and `profile.airframe` are Autopilot's, so Autopilot checks them with a schema of its own layered
+on Clearance's: `definitions/agent-definition.overlay.json` adds the two sections after Clearance's and closes the profile again
+(`additionalProperties: false`). It is the one file they are written in: the Go validator embeds it (`withOverlay`, before
+`withAnswerTrigger`), the Python reference reads it through the link `engine/schemas/agent-definition.overlay.json` (`profile.with_overlay`),
+and the generators read the layered schema from Python. An overlay section Clearance's schema already names stops both at start, so a
+person decides which one holds. `$id` in Clearance's schema is an annotation.
+
 **Which questions start a run.** One asked by a person's in-cluster run: a top-level session with a run and a known input, of an agent whose
 live definition has the trigger. A child run's question does not (a new top-level run would leave its parent's budget), nor does one from a
 person's own MCP client (there is no run to start again) or from a Preflight candidate: those keep the old behaviour.
@@ -1279,7 +1287,7 @@ and the planner's, YAML writer's, `FuzzKubeAllowlist` (5 minutes in three runs, 
 
 The Go gateway now owns the agent definition set: it reads the bundled definitions and the Agent XRs, validates every definition against the
 JSON schema in the words Python does, decides which pins become agents, keeps the live set, and publishes the whole set to the policy core
-(`PUT /v1/definitions`, through the Clearance Go client, v0.64.0). Python sources: `engine/definitions.py` (`Source`, `Loaded`, `Rejected`,
+(`PUT /v1/definitions`, through the Clearance Go client, v0.74.0). Python sources: `engine/definitions.py` (`Source`, `Loaded`, `Rejected`,
 `from_pin`, `Definitions`), `engine/profile.py` (`parse`, `load_dir`, the baseline deny lists), the schema `engine/schemas/agent-definition.schema.json`
 (copied into the Go package by `tools/gen_gateway_definitions.py`, which fails its `--check` when the copy differs, and embedded), `agent_xrs.py`
 (`AgentXRs`, `DefinitionsPublisher`) and, from `engine/core.py` and `engine/dispatch.py`, `publish_definitions` and `apply_cluster_definitions`.

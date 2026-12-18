@@ -11,7 +11,7 @@ env:
   GLIDEPATH_REF: 75af684aa52cb95bd0f606af81059f357a987924
   # The Clearance core the gateway is tested against: the release whose client pyproject.toml pins
   # (clearance-core-client @ the release wheel URL for that tag). Bump the two together.
-  CLEARANCE_REF: v0.64.0
+  CLEARANCE_REF: v0.74.0
   # The Go gateway (gateway/, A-9) imports Clearance's Go client from the same release: gateway/go.mod requires
   # github.com/jfillman/clearance at this ref. Bump the three together.
 jobs:
