@@ -1,11 +1,9 @@
 package definitions
 
-// The `answer` trigger (I-121): a person's answer to an agent's question starts the agent's next run. Only the Go gateway has it.
+// The `answer` trigger (I-121): a person's answer to an agent's question starts the agent's next run. Only the Go gateway runs it.
 //
-// agent-definition.schema.json is a byte copy of the schema the pinned Clearance release publishes, and the generators and CI hold it to
-// that, so the form is not added there: it is added here, to the schema as this validator reads it. The forms kept from the copy are the
-// ones that name their type (`const`). A form that takes any type Clearance does not know (its releases from v0.73.0 have one) is left
-// out, so a misspelled trigger type is refused here even when Clearance passes it through.
+// Its form is in agent-definition.overlay.json with the closed list of trigger types (overlay.go withTriggerTypes), which the Python
+// reference reads too, so both check its fields alike. What the schema cannot say is checked here.
 
 import (
 	"fmt"
@@ -20,40 +18,6 @@ const (
 	DefaultMaxRounds = 10
 	MaxMaxRounds     = 20
 )
-
-const answerSchema = `{
-  "type": "object",
-  "additionalProperties": false,
-  "required": ["type"],
-  "description": "A person's answer to human.request starts the agent's next run in the same task. Only for task agents that have human.request. keepFor (at most 7d, default 72h) is how long a question can be answered; maxRounds is how many runs answers may start in one task.",
-  "properties": {
-    "type": {"const": "answer"},
-    "keepFor": {"type": "string", "pattern": "^[0-9]+[mhd]$"},
-    "maxRounds": {"type": "integer", "minimum": 1, "maximum": 20}
-  }
-}`
-
-// withAnswerTrigger adds the answer form to the triggers of the definition schema.
-func withAnswerTrigger(root *OMap) {
-	form, err := DecodeJSON([]byte(answerSchema))
-	if err != nil {
-		panic("the answer trigger's schema does not parse: " + err.Error())
-	}
-	items := root.M["properties"].(*OMap).M["triggers"].(*OMap).M["items"].(*OMap)
-	var forms []any
-	for _, f := range items.M["oneOf"].([]any) {
-		props, _ := f.(*OMap).M["properties"].(*OMap)
-		if props == nil {
-			continue
-		}
-		typ, _ := props.M["type"].(*OMap)
-		if typ == nil || typ.M["const"] == nil || typ.M["const"] == "answer" {
-			continue
-		}
-		forms = append(forms, f)
-	}
-	items.M["oneOf"] = append(forms, form)
-}
 
 var keepForRe = regexp.MustCompile(`^([0-9]{1,6})([mhd])$`)
 

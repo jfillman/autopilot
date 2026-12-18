@@ -1,7 +1,10 @@
 package definitions
 
 import (
+	"encoding/json"
+	"fmt"
 	"os"
+	"reflect"
 	"strings"
 	"testing"
 	"time"
@@ -78,21 +81,109 @@ func TestTheAnswerTrigger(t *testing.T) {
 }
 
 // A later release of Clearance publishes a schema that takes any trigger type it does not know. When that copy is taken, this gateway still
-// refuses a misspelled type, and `answer` matches its own form alone.
+// refuses a misspelled type, and `answer` matches its own form alone. The overlay's list is what closes them: a type Clearance names that
+// the list does not, a listed type with no form, a form added twice or of a type the list does not name, each panics.
 func TestAnOpenTriggerFormInTheCopiedSchemaDoesNotOpenThisOne(t *testing.T) {
-	root, err := DecodeJSON([]byte(`{"properties": {"triggers": {"items": {"oneOf": [
+	const copied = `{"properties": {"triggers": {"items": {"oneOf": [
 		{"type": "object", "properties": {"type": {"const": "manual"}}, "additionalProperties": false},
-		{"type": "object", "properties": {"type": {"type": "string", "pattern": "^[a-z]+$"}}, "required": ["type"]}]}}}}`))
+		{"type": "object", "properties": {"type": {"type": "string", "pattern": "^[a-z]+$"}}, "required": ["type"]}]}}}}`
+	answer := `{"type": "object", "properties": {"type": {"const": "answer"}}, "additionalProperties": false}`
+	layer := func(types, forms string) *OMap {
+		root, err := DecodeJSON([]byte(copied))
+		if err != nil {
+			t.Fatal(err)
+		}
+		over, err := DecodeJSON([]byte(`{"types": ` + types + `, "forms": ` + forms + `}`))
+		if err != nil {
+			t.Fatal(err)
+		}
+		withTriggerTypes(root.(*OMap), over.(*OMap))
+		return root.(*OMap)
+	}
+	root := layer(`["manual", "answer"]`, `[`+answer+`]`)
+	for typ, ok := range map[string]bool{"manual": true, "answer": true, "anwser": false} {
+		doc, _ := DecodeJSON([]byte(`{"triggers": [{"type": "` + typ + `"}]}`))
+		c := &vctx{root: root}
+		if errs := c.errorsOf(doc, root); (len(errs) == 0) != ok {
+			t.Errorf("%s: %v", typ, errs)
+		}
+	}
+	for _, c := range []struct{ types, forms, says string }{
+		{`["answer"]`, `[` + answer + `]`, "does not list: manual"},
+		{`["manual", "answer"]`, `[]`, "has no form: answer"},
+		{`["manual"]`, `[` + answer + `]`, "does not list: answer"},
+		{`["manual", "answer", "manual"]`, `[` + answer + `]`, "repeat one: manual"},
+		{`["manual", "answer"]`, `[` + answer + `, ` + answer + `]`, "already has the trigger type answer"},
+	} {
+		func() {
+			defer func() {
+				if r := recover(); r == nil || !strings.Contains(fmt.Sprint(r), c.says) {
+					t.Errorf("%s %s: %v, want a panic saying %q", c.types, c.forms, r, c.says)
+				}
+			}()
+			layer(c.types, c.forms)
+		}()
+	}
+}
+
+// The trigger types the validator reads are exactly the overlay's list, each with its form.
+func TestTheTriggerTypesAreTheOverlaysList(t *testing.T) {
+	v, err := DecodeJSON(overlayJSON)
 	if err != nil {
 		t.Fatal(err)
 	}
-	withAnswerTrigger(root.(*OMap))
-	for typ, ok := range map[string]bool{"manual": true, "answer": true, "anwser": false} {
-		doc, _ := DecodeJSON([]byte(`{"triggers": [{"type": "` + typ + `"}]}`))
-		c := &vctx{root: root.(*OMap)}
-		if errs := c.errorsOf(doc, root.(*OMap)); (len(errs) == 0) != ok {
-			t.Errorf("%s: %v", typ, errs)
+	var want []string
+	for _, x := range v.(*OMap).M["triggers"].(*OMap).M["types"].([]any) {
+		want = append(want, x.(string))
+	}
+	seen := map[string]bool{}
+	for _, f := range theSchema.M["properties"].(*OMap).M["triggers"].(*OMap).M["items"].(*OMap).M["oneOf"].([]any) {
+		typ, ok := triggerType(f).(string)
+		if !ok {
+			t.Fatalf("a trigger form that names no one type: %v", Plain(f))
 		}
+		seen[typ] = true
+	}
+	if len(seen) != len(want) {
+		t.Fatalf("the schema's trigger types are %v, the overlay's %v", seen, want)
+	}
+	for _, w := range want {
+		if !seen[w] {
+			t.Errorf("%s: listed in the overlay, no form in the schema", w)
+		}
+	}
+	if !seen["answer"] {
+		t.Error("the answer trigger is not in the list")
+	}
+}
+
+// Go and Python read one trigger rule: the trigger forms this validator reads are, form for form and in order, the ones the Python reference
+// validated the fixtures with (testdata/definitions.json trigger_forms, written by tools/gen_gateway_definitions.py from Python's layered
+// schema).
+func TestGoAndPythonReadTheSameTriggerForms(t *testing.T) {
+	raw, err := os.ReadFile("testdata/definitions.json")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f struct {
+		Forms []any `json:"trigger_forms"`
+	}
+	if err := json.Unmarshal(raw, &f); err != nil {
+		t.Fatal(err)
+	}
+	b, err := json.Marshal(Plain(theSchema.M["properties"].(*OMap).M["triggers"].(*OMap).M["items"].(*OMap).M["oneOf"]))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []any
+	if err := json.Unmarshal(b, &got); err != nil {
+		t.Fatal(err)
+	}
+	if len(f.Forms) < 6 {
+		t.Fatalf("the fixtures carry %d trigger forms: regenerate them (tools/gen_gateway_definitions.py)", len(f.Forms))
+	}
+	if !reflect.DeepEqual(got, f.Forms) {
+		t.Fatalf("the trigger forms differ\n  go %v\npython %v", got, f.Forms)
 	}
 }
 

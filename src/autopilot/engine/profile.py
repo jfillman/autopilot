@@ -107,7 +107,44 @@ def with_overlay(schema: dict, overlay: dict) -> dict:
             if name in profile["properties"]:
                 raise ValueError(f"the definition schema already names profile.{name}; the overlay must not add it again")
             profile["properties"][name] = section
+    with_trigger_types(schema, overlay["triggers"])
     return schema
+
+
+def _trigger_type(form: dict) -> Any:
+    """The trigger type a form names (its properties.type.const), or None for a form that takes more than one type."""
+    t = form.get("properties", {}).get("type")
+    return t.get("const") if isinstance(t, dict) else None
+
+
+def with_trigger_types(schema: dict, triggers: dict) -> None:
+    """Close the trigger types (as the Go gateway's withTriggerTypes does): triggers["types"] is the one list of the types a
+    definition may name. Of Clearance's trigger forms only those whose type is a const in the list are kept (the form Clearance
+    v0.73.0 on adds for a type it does not know is dropped), each of triggers["forms"] is added after them, and every type in the
+    list must then have a form and every form a type in the list."""
+    types = triggers["types"]
+    if len(set(types)) != len(types):
+        raise ValueError(f"the overlay's trigger types repeat one: {types}")
+    items = schema["properties"]["triggers"]["items"]
+    kept = []
+    for form in items["oneOf"]:
+        t = _trigger_type(form)
+        if t is None:
+            continue
+        if t not in types:
+            raise ValueError(f"the definition schema has a trigger type the overlay does not list: {t!r}; name it there or leave it out")
+        kept.append(form)
+    for form in triggers["forms"]:
+        t = _trigger_type(form)
+        if t not in types:
+            raise ValueError(f"the overlay adds a trigger form of a type it does not list: {t!r}")
+        if any(_trigger_type(f) == t for f in kept):
+            raise ValueError(f"the definition schema already has the trigger type {t!r}; the overlay must not add it again")
+        kept.append(form)
+    missing = [t for t in types if not any(_trigger_type(f) == t for f in kept)]
+    if missing:
+        raise ValueError(f"the overlay lists trigger types that have no form: {missing}")
+    items["oneOf"] = kept
 
 
 def _schema() -> dict:
