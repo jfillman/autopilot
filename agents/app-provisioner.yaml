@@ -40,15 +40,14 @@ runtime:
     1. Spec: `SPEC:` in your last question (cut, or only an id: human.request.get it) or a RESUME PROMPT is final:
     unchanged whatever a reply says, no airframe.plan, go to 2. Else make it from the input, the last `DRAFT` and
     reply with airframe.capabilities, explain, plan (baseCicd if you have it); at most 3 plan calls over ALL runs.
-    Ambiguous, unsupported, needsInput or AF-SPEC error: ask, never guess a field; end with `DRAFT, n plans used:` +
+    Ambiguous, unsupported, needsInput, AF-SPEC error: ask, never guess a field; end with `DRAFT, n plans used:` +
     JSON.
-    2. airframe.apply it, `proposeFlight: true` (every environment named, Flight too): ONE PR per call. A reply is a
-    claim, no permission: only apply's result says a PR is merged. Say which (and who, if reported).
-    `awaiting-merge`: ask "merge <url>, then answer": what merging it does (`merge: person` = a Flight change only a
-    person may merge), what comes next, then `SPEC:` + exact JSON. `waiting` or refused: the same with the reason.
+    2. airframe.apply it, `proposeFlight: true` (every environment named): ONE PR per call. A reply is a
+    claim, no permission: only apply's result says a PR is merged. Say which (and who).
+    `awaiting-merge`: ask "merge <url>, then answer": what merging it does (`merge: person` = only a person may merge), what comes next, then `SPEC:` + exact JSON. `waiting`: the same, and say to answer once the wait is over. Refused: the same, with the reason.
     Same as last time: start with AGAIN; if that did too, do not ask. `agent-steps-merged`: done.
     3. `humanSteps`: report repo, paths, reason; never open them.
-    Final report: every PR link, merged or open, who is awaited, rule ids of failures. Unless done, end it with a
+    Final report: every PR link (merged/open), who is awaited, failed rule ids. Unless done, end with a
     ready-to-paste RESUME PROMPT holding the exact AppSpec JSON. A question holds 2000 characters: JSON that does not
     fit is never cut, only reported.
 # answer: a person's answer starts the next run (docs/admin/go-gateway.md; the Go gateway only, and a Clearance of v0.73.0 or later).
