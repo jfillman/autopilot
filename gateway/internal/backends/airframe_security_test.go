@@ -831,6 +831,9 @@ func TestAForeignBranchStopsApplyAtOnce(t *testing.T) {
 	_, err := e.call("airframe.apply", map[string]any{"spec": appSpec("a service")})
 	refusedWith(t, err, "APPLY-BRANCH-FOREIGN")
 	for _, c := range gh.Calls()[before:] {
+		if strings.HasPrefix(c.Target, "/repos/o/parachute/contents/cicd.yaml?") {
+			continue // the base the plan is made against, read before any step (I-126)
+		}
 		if c.Method == "POST" && !strings.HasSuffix(c.Target, "/agent-installation-token") || strings.Contains(c.Target, "/contents/") || strings.Contains(c.Target, "onboarding") {
 			t.Fatalf("apply went on after the refusal: %s %s", c.Method, c.Target)
 		}

@@ -48,6 +48,13 @@ BROKER_URL = "http://cdevents-broker-auth.platform-system.svc:8080"
 _SEG = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
 _BRANCH = re.compile(r"^[A-Za-z0-9._/-]{1,200}$")
 MAX_FILES = 50
+
+
+def airframe_step_branch(app: str, step: str) -> re.Pattern[str]:
+    """The branches airframe.apply opens a step's pull request from, in any session: agent/airframe-<app>-<step>, with the Go
+    gateway's -<8 hex> part of the session or without it. Exact, so app `a` step `tenants` never matches app `a-tenants`."""
+    return re.compile(rf"agent/airframe-{re.escape(app)}-{re.escape(step)}(-[0-9a-f]{{8}})?")
+
 MAX_FILE_BYTES = 1 << 20
 
 
@@ -265,6 +272,28 @@ class GitHubPRs:
         state = "merged" if pr.get("merged_at") else pr.get("state", "open")
         return {"pr": pr.get("number"), "url": pr.get("html_url"), "branch": branch,
                 "commit": (pr.get("head") or {}).get("sha"), "state": state}
+
+    def earlier_pr(self, repo: str, app: str, step: str, *, tenants: bool = False) -> dict[str, Any] | None:
+        """The pull request ANY session opened for one step of airframe.apply's plan: from a branch of this repository named
+        agent/airframe-<app>-<step> (this gateway's) or agent/airframe-<app>-<step>-<8 hex> (the Go gateway's, one per session).
+        The newest merged one among the 100 most recent closed pull requests, else an open one among the open ones, else None:
+        a call from a new session resumes from what an earlier one did instead of opening the step again. GET only."""
+        owner, name = _split(repo)
+        rx = airframe_step_branch(app, step)
+        token = self._installation_token(owner, name, tenants=tenants)
+        for state in ("closed", "open"):
+            status, doc = self._gh_any(token, f"/repos/{owner}/{name}/pulls?state={state}&per_page=100")
+            if status != 200 or not isinstance(doc, list):
+                raise GitHubError.of("pulls", status, doc)
+            for p in doc:
+                head = (p.get("head") or {}) if isinstance(p, dict) else {}
+                ref, src = head.get("ref"), ((head.get("repo") or {}).get("full_name") or "")
+                if not isinstance(ref, str) or not rx.fullmatch(ref) or not isinstance(src, str) or src.lower() != f"{owner}/{name}".lower():
+                    continue
+                if (p.get("merged_at") if state == "closed" else p.get("state") == "open"):
+                    return {"pr": p.get("number"), "url": p.get("html_url"), "branch": ref, "commit": head.get("sha"),
+                            "state": "merged" if state == "closed" else "open"}
+        return None
 
     def base_sha(self, repo: str, base: str = "main", *, tenants: bool = False) -> str:
         """The commit `base` is at now. A caller that reads files at it and passes it to ensure_pr(base_sha=) builds its branch on

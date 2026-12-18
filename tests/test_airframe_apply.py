@@ -120,11 +120,13 @@ class Hub:
             self.prs.setdefault(repo, []).append(pr)
             return 201, json.dumps({"number": pr["number"], "html_url": f"https://github.com/{repo}/pull/{pr['number']}"}).encode()
         if method == "GET" and rest.startswith("/pulls?"):
-            head = urllib.parse.unquote(re.search(r"head=([^&]+)", rest).group(1)).split(":", 1)[1]
+            q = urllib.parse.parse_qs(rest.split("?", 1)[1])
+            head = q["head"][0].split(":", 1)[1] if "head" in q else None
+            state = q.get("state", ["open"])[0]
             out = [{"number": p["number"], "state": p["state"], "merged_at": p["merged_at"],
                     "html_url": f"https://github.com/{repo}/pull/{p['number']}",
-                    "head": {"ref": p["head"], "sha": branches.get(p["head"] + "\0commit", "0" * 40)}}
-                   for p in self.prs.get(repo, []) if p["head"] == head]
+                    "head": {"ref": p["head"], "sha": branches.get(p["head"] + "\0commit", "0" * 40), "repo": {"full_name": repo}}}
+                   for p in reversed(self.prs.get(repo, [])) if (p["head"] == head if head is not None else state in ("all", p["state"]))]
             return 200, json.dumps(out).encode()
         if method == "GET" and (g := re.match(r"/pulls/(\d+)/files", rest)):
             pr = next(p for p in self.prs[repo] if p["number"] == int(g.group(1)))
@@ -333,6 +335,102 @@ def test_a_resumed_flight_pr_is_still_marked(git, gp, hub):
     again = apply(git, gp, proposeFlight=True)
     assert again["resumed"] is True and again["pr"] == out["pr"] and again["merge"] == "person" and again["needsPerson"] == out["paths"]
     assert len([p for p in hub.prs[APP] if p["head"] == "agent/airframe-parachute-cicd-flight"]) == 1
+
+
+# -- a new session resumes from what earlier sessions did, against the app's real cicd.yaml (I-126) ------------------
+# The app's cicd.yaml as people left it once every step had merged: the Ground and the Flight environments and the release step.
+REAL_CICD = """deploy:
+  environments:
+  - {name: dev, tier: ground}
+  - {name: test, tier: ground}
+  - {name: staging, tier: flight, cluster: kind-prod}
+  - {name: prod, tier: flight, cluster: kind-prod}
+pipelines:
+  ci:
+    trigger: {source: git, event: push, branch: main}
+    steps:
+    - {stage: build}
+    - {stage: deploy, env: dev}
+    - {stage: deploy, env: test}
+    - {stage: release, env: staging}
+"""
+
+
+def in_session(monkeypatch, part):
+    """Calls from another session, as the Go gateway names its branches: agent/airframe-<app>-<step>-<8 hex of the session>."""
+    monkeypatch.setattr(airframe_apply, "branch_for", lambda app, step: f"agent/airframe-{app}-{step}-{part}")
+
+
+def test_a_new_session_finds_the_steps_other_sessions_merged_and_opens_the_next_one(git, gp, hub, monkeypatch):
+    """atc's run: tenants merged from one session, app-repo and cicd-flight from another; a person's new prompt starts a third,
+    which has no baseCicd. Nothing is opened again: those steps are merged (found by their branch in any session), the plan is
+    made against the real cicd.yaml (so no patch drops the Flight environments) and the next step is gitops."""
+    in_session(monkeypatch, "0badc0de")
+    out = apply(git, gp, proposeFlight=True)
+    hub.merge(TENANTS, out["pr"])
+    hub.create_repo(APP)
+    in_session(monkeypatch, "1234abcd")
+    out = apply(git, gp, proposeFlight=True)
+    assert out["step"] == "app-repo"
+    hub.merge(APP, out["pr"])
+    out = apply(git, gp, proposeFlight=True)
+    assert out["step"] == "cicd-flight"
+    hub.merge(APP, out["pr"])
+    hub.repos[APP]["main"]["cicd.yaml"] = REAL_CICD
+    bootstrap_gitops(hub)
+    before = {r: len(p) for r, p in hub.prs.items()}
+    gp.calls.clear()
+    in_session(monkeypatch, "feedf00d")
+    new = apply(git, gp, proposeFlight=True)
+    st = statuses(new)
+    assert st["tenants"] == "merged" and st["app-repo"] == "merged"
+    assert "cicd-flight" not in st, "the real cicd.yaml already has the Flight environments and the release step: nothing to do"
+    assert new["state"] == "awaiting-merge" and new["step"] == "gitops" and new["repo"] == GITOPS and new["resumed"] is False
+    assert {r: len(p) for r, p in hub.prs.items() if r != GITOPS} == before and len(hub.prs[GITOPS]) == 1
+    assert not [c for c in gp.calls if c[0] == "glidepath.validate_cicd"], "no cicd.yaml patch is planned against the scaffold"
+    assert any("as it is on its default branch" in a for a in new["assumptions"])
+    # yet another session: the gitops PR the last one opened is open; it waits for a person and never opens a second one
+    monkeypatch.undo()
+    again = apply(git, gp, proposeFlight=True)
+    assert again["state"] == "waiting" and "open from an earlier session" in again["reason"] and "pr" not in again
+    assert statuses(again)["gitops"] == "waiting" and len(hub.prs[GITOPS]) == 1
+    # airframe.plan without baseCicd makes the same plan
+    planned = airframe_apply.plan(git, fake_airframe(), {"spec": SPEC})
+    assert [s["id"] for s in planned["steps"]] == [s["id"] for s in new["steps"]]
+
+
+def test_a_step_whose_change_is_already_on_the_base_is_a_noop(git, gp, hub):
+    """No PR of any session is found for app-repo, but its files are on the default branch already (a person wrote them): a no-op."""
+    out = apply(git, gp)
+    hub.merge(TENANTS, out["pr"])
+    hub.create_repo(APP)
+    cs, _ = fake_airframe().changeset(SPEC, REAL_CICD)
+    files = {f.path: airframe_apply._text(f.content) for f in cs.steps[[s.id for s in cs.steps].index("app-repo")].files}
+    assert "cicd.yaml" not in files, "the real file has both Ground environments: no cicd.yaml change is planned"
+    hub.repos[APP]["main"].update({"cicd.yaml": REAL_CICD, **files})
+    gp.calls.clear()
+    done = apply(git, gp)
+    assert statuses(done)["app-repo"] == "noop" and done["state"] == "agent-steps-merged" and APP not in hub.prs
+    assert gp.calls == []
+
+
+def test_a_patch_that_would_remove_flight_environments_is_a_stale_base(git, gp, hub, monkeypatch):
+    """A plan made against an outdated cicd.yaml (the caller's baseCicd lacks the Flight environments): its Ground patch replaces
+    deploy.environments, which glidepath-api refuses (GP-SCOPE-003). The call says the base is stale and names the fields."""
+    out = apply(git, gp)
+    hub.merge(TENANTS, out["pr"])
+    hub.create_repo(APP)
+    hub.repos[APP]["main"]["cicd.yaml"] = REAL_CICD
+    monkeypatch.setattr(gp, "validate_cicd", lambda app, body, who: {
+        "changes": [{"pointer": "/deploy/environments/2", "change": "removed"}, {"pointer": "/deploy/environments/3", "change": "removed"}],
+        "problems": [{"pointer": "/deploy/environments/2", "rule": "GP-SCOPE-003", "severity": "error", "message": "Flight environment 'staging' removed"},
+                     {"pointer": "/deploy/environments/3", "rule": "GP-SCOPE-003", "severity": "error", "message": "Flight environment 'prod' removed"}],
+        "summary": "-2 environments"})
+    with pytest.raises(Denied) as e:
+        apply(git, gp, baseCicd="deploy:\n  environments:\n  - {name: dev, tier: ground}\n")
+    assert e.value.rule == "APPLY-BASE-STALE" and "outdated cicd.yaml" in e.value.message
+    assert "/deploy/environments/2, /deploy/environments/3" in e.value.message and "GP-SCOPE-003" in e.value.message
+    assert "without baseCicd" in e.value.hint and APP not in hub.prs
 
 
 def test_proposeFlight_must_be_literally_true_and_off_means_reported_not_opened(git, gp, hub):

@@ -38,9 +38,17 @@ Resume is derived from GitHub, never from state kept here. Each step's branch is
 receipt was recorded) is finished by the next call: the PR the branch already has is returned, a branch without one gets
 its PR once its files are checked to be the ones this plan writes (APPLY-BRANCH-DIVERGED otherwise), and a merged step
 is skipped. A run killed at any point and started again with the same spec ends in the same PRs, no duplicates.
+A step another session opened (a person's new prompt starts a new session; the Go gateway names each session's branch
+agent/airframe-<app>-<step>-<8 hex>) is found by that name in any session (GitHubPRs.earlier_pr): merged, it is done; open,
+the call waits for a person to merge or close it and never opens a second one.
+
+The plan is made against the app's real cicd.yaml: a call without baseCicd (an agent cannot read a repository) reads it from
+the app repository's default branch (read_base_cicd). A GP-SCOPE refusal of the Ground step (app-repo) is APPLY-BASE-STALE:
+its patch would remove a field only a person may, which happens only when the plan was made against another cicd.yaml.
 """
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import re
@@ -72,6 +80,63 @@ ONBOARDING_FILES = (re.compile(r"^glidepath/envs/[^/]+\.yaml$"), re.compile(r"^[
 
 def branch_for(app: str, step: str) -> str:
     return f"agent/airframe-{app}-{step}"
+
+
+CICD_FILE = "cicd.yaml"
+
+
+def read_base_cicd(git: Any, reg: Any, app: str) -> str | None:
+    """The app's cicd.yaml as it is on its repository's default branch, for a call that was given no baseCicd (an agent cannot
+    read a repository, so it never has one): the plan's cicd.yaml patches are then made against the real file, never against
+    the scaffold's (a patch against the scaffold's would send deploy.environments without the Flight environments the real file
+    has, and a list replaces in a merge patch). None while the repository is not an onboarded app's yet (the broker refuses it)
+    or has no cicd.yaml: the planner assumes the scaffold's, and says so."""
+    if git is None or not hasattr(git, "read_file"):
+        return None
+    try:
+        have = git.read_file(f"{reg.owner}/{app}", CICD_FILE, "main")
+    except Denied:
+        return None
+    text = have.get("content") if have.get("found", True) is not False else None
+    return text if isinstance(text, str) else None
+
+
+def _changeset(git: Any, airframe: Any, a: dict[str, Any]) -> tuple[Any, Any]:
+    """The plan apply and airframe.plan work from: against the caller's baseCicd, or else against the app's real cicd.yaml."""
+    cs, answer = airframe.changeset(a["spec"], a.get("baseCicd"))
+    if cs is None or a.get("baseCicd") is not None:
+        return cs, answer
+    text = read_base_cicd(git, airframe.registry, cs.app)
+    if text is None:
+        return cs, answer
+    cs, answer = airframe.changeset(a["spec"], text)
+    if cs is not None:
+        cs.assumptions.append(f"the cicd.yaml patches are made against {airframe.registry.owner}/{cs.app}'s cicd.yaml as it is on its default branch")
+    return cs, answer
+
+
+def plan(git: Any, airframe: Any, a: dict[str, Any]) -> Any:
+    """airframe.plan: the planner's answer, made against the app's real cicd.yaml when the call gives no baseCicd."""
+    cs, answer = _changeset(git, airframe, a)
+    return answer if cs is None else dataclasses.asdict(cs)
+
+
+def removed_fields(verdict: dict, scope: list[dict]) -> list[str]:
+    """What a cicd.yaml change refused under GP-SCOPE removes: the pointers glidepath-api's verdict lists as `removed`, and those
+    of a GP-SCOPE-003 removal (a Flight environment)."""
+    out = {c.get("pointer") for c in verdict.get("changes") or [] if isinstance(c, dict) and c.get("change") == "removed"}
+    out |= {p.get("pointer") for p in scope if p.get("rule") == "GP-SCOPE-003" and "removed" in str(p.get("message", ""))}
+    return sorted({p[:100] for p in out if isinstance(p, str)})
+
+
+def stale_base(step: str, repo: str, fields: list[str], rules: list[str]) -> Denied:
+    """A GP-SCOPE refusal of a removal in the step that only adds Ground environments (app-repo): the plan was made against a
+    cicd.yaml that is not the one on the default branch (a merge patch's list replaces the file's, so what the stale base lacked
+    is removed)."""
+    shown = ", ".join(fields[:8]) + (f" and {len(fields) - 8} more" if len(fields) > 8 else "")
+    return Denied("APPLY-BASE-STALE", f"step {step}: the plan was made against an outdated cicd.yaml (the base is stale), not the one on "
+                  f"{repo}'s default branch: its patch would remove {shown} ({', '.join(rules)}: fields only a person may change)",
+                  "Call again without baseCicd: the tool reads cicd.yaml from the default branch and plans against it.")
 
 
 def _text(content: Any) -> str:
@@ -127,7 +192,7 @@ def merge_onboarding_file(repo: str, path: str, existing: str, planned: str) -> 
     return _header(existing) + yaml.safe_dump(merged, sort_keys=False)
 
 
-def _cicd_files(glidepath: Any, session: Any, app: str, step: Any) -> tuple[list[dict], dict | None, str | None]:
+def _cicd_files(glidepath: Any, session: Any, app: str, step: Any, repo: str = "") -> tuple[list[dict], dict | None, str | None]:
     """The step's files, with cicd.yaml as glidepath-api resolves the plan's merge patch against the app's real file
     under the agent rules (the cicd.yaml glidepath.cicd.propose would write). (files, verdict, None), or ([], None, why)
     while glidepath-api does not know the app yet (not onboarded: a wait, not an error). Errors are refusals."""
@@ -146,6 +211,10 @@ def _cicd_files(glidepath: Any, session: Any, app: str, step: Any) -> tuple[list
                 raise Denied(e.get("rule") or "GP-API-400", e.get("message") or "glidepath-api refused the cicd.yaml change",
                              e.get("hint", ""))
             errors = [p for p in verdict.get("problems") or [] if p.get("severity") == "error"]
+            scope = [p for p in errors if p.get("rule") in HUMAN_REFUSALS]
+            removed = removed_fields(verdict, scope) if scope and step.id not in FLIGHT_HALF else []
+            if removed:
+                raise stale_base(step.id, repo, removed, sorted({str(p.get("rule")) for p in scope}))
             if errors:
                 first = errors[0]
                 raise Denied(first.get("rule") or "GP-SCOPE-001", "cicd.yaml: " + "; ".join(p.get("message", "") for p in errors),
@@ -191,7 +260,7 @@ def apply(git: Any, glidepath: Any, airframe: Any, session: Any, meta: dict[str,
     # proposeFlight is the caller's ask; the Clearance core refuses it (R025) for a definition that does not set
     # profile.airframe.proposeFlight, before this runs. Only a literal true counts.
     propose_flight = a.get("proposeFlight") is True
-    cs, answer = airframe.changeset(a["spec"], a.get("baseCicd"))
+    cs, answer = _changeset(git, airframe, a)
     if cs is None:
         return answer                   # an AF-SPEC-* refusal or needsInput: nothing was opened
     reg, app = airframe.registry, cs.app
@@ -227,6 +296,21 @@ def apply(git: Any, glidepath: Any, airframe: Any, session: Any, meta: dict[str,
             found = git.find_pr(repo, branch, tenants=tenants)
         except Denied:
             found = None                # the repo is not an onboarded app's yet (the broker's 403): nothing exists
+        if found is None:
+            # Another session's pull request for this step (a person's new prompt starts a new session): merged, the step is
+            # done; open, it is the one a person merges, and no second one is opened. Its receipt is that session's, not this call's.
+            try:
+                earlier = git.earlier_pr(repo, app, st.id, tenants=tenants)
+            except Denied:
+                earlier = None
+            if earlier and earlier["state"] == "merged":
+                row.update(status="merged", pr=earlier["pr"], url=earlier["url"])
+                continue
+            if earlier:
+                waiting = (f"PR #{earlier['pr']} for step {st.id} is open from an earlier session: a person merges or closes it, then "
+                           "the next call goes on; apply never opens a second PR for a step")
+                row.update(status="waiting", pr=earlier["pr"], url=earlier["url"], reason=waiting)
+                continue
         if found and found["state"] == "merged":
             row.update(status="merged", pr=found["pr"], url=found["url"])
             continue
@@ -260,7 +344,7 @@ def apply(git: Any, glidepath: Any, airframe: Any, session: Any, meta: dict[str,
                 row.update(status="waiting", reason=waiting)
                 continue
         try:
-            files, verdict, why = _cicd_files(glidepath, session, app, st)
+            files, verdict, why = _cicd_files(glidepath, session, app, st, repo)
         except Denied as e:
             if not (flight and e.rule in HUMAN_REFUSALS):
                 raise

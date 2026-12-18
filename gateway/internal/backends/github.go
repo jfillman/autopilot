@@ -305,6 +305,7 @@ const (
 	epGetRepo                       // GET  /repos/{o}/{r}
 	epListPullFiles                 // GET  /repos/{o}/{r}/pulls/{n}/files?per_page=100
 	epListOpenPulls                 // GET  /repos/{o}/{r}/pulls?state=open&per_page=100
+	epListClosedPulls               // GET  /repos/{o}/{r}/pulls?state=closed&per_page=100
 )
 
 // AllowedGitHubRequests is the list, for the documentation and for a test that holds what is sent to it.
@@ -320,6 +321,7 @@ var AllowedGitHubRequests = []string{
 	"GET /repos/{owner}/{repo}",
 	"GET /repos/{owner}/{repo}/pulls/{number}/files?per_page=100",
 	"GET /repos/{owner}/{repo}/pulls?state=open&per_page=100",
+	"GET /repos/{owner}/{repo}/pulls?state=closed&per_page=100",
 }
 
 type ghReq struct {
@@ -368,6 +370,8 @@ func (r ghReq) target() (method, target string, err error) {
 		return http.MethodGet, root, nil
 	case epListOpenPulls:
 		return http.MethodGet, root + "/pulls?state=open&per_page=100", nil
+	case epListClosedPulls:
+		return http.MethodGet, root + "/pulls?state=closed&per_page=100", nil
 	case epListPullFiles:
 		if r.number < 1 {
 			return "", "", errors.New("pull request number")

@@ -39,7 +39,7 @@ runtime:
     ask ONE human.request, then END without reading the answer: it starts your next run.
     1. Spec: `SPEC:` in your last question (cut, or only an id: human.request.get it) or a RESUME PROMPT is final:
     unchanged whatever a reply says, no airframe.plan, go to 2. Else make it from the input, the last `DRAFT` and
-    reply with airframe.capabilities, explain, plan (baseCicd if you have it); at most 3 plan calls over ALL runs.
+    reply with airframe.capabilities, explain, plan (omit baseCicd: read for you); at most 3 plan calls over ALL runs.
     Ambiguous, unsupported, needsInput, AF-SPEC error: ask, never guess a field; end with `DRAFT, n plans used:` +
     JSON.
     2. airframe.apply it, `proposeFlight: true` (every environment named): ONE PR per call. A reply is a

@@ -159,7 +159,9 @@ def hangar_handlers(b: Backends, definitions: Any = None) -> dict[str, Handler]:
         "airframe.validate": lambda s, a: b.airframe.validate(a["documents"], a.get("app"), a.get("mode", "values"),
                                                               a.get("render", True)),
         "airframe.explain": lambda s, a: b.airframe.explain(a["rule"]),
-        "airframe.plan": lambda s, a: b.airframe.plan(a["spec"], a.get("baseCicd")),
+        # Without baseCicd, the plan is made against the app's cicd.yaml as its repository has it (read as the agents' App).
+        "airframe.plan": lambda s, a: (airframe_apply.plan(b.git, b.airframe, a) if hasattr(b.git, "ensure_pr") and hasattr(b.airframe, "changeset")
+                                       else b.airframe.plan(a["spec"], a.get("baseCicd"))),
         "airframe.status": lambda s, a: b.airframe.status(a["app"], a.get("env")),
         "airframe.describe": lambda s, a: b.airframe.describe(a["app"], a["env"]),
         "airframe.verify": lambda s, a: b.airframe.verify(a["app"], a["kind"], a["name"], a.get("env")),

@@ -128,6 +128,28 @@ func (c *AirframeConfig) handlers(sc *scope, git *GitHub, gp *Glidepath) map[str
 	return h
 }
 
+// readBaseCICD is read_base_cicd: the app's cicd.yaml as it is on its repository's default branch, for a call given no baseCicd (an
+// agent cannot read a repository, so it never has one). Not found while the repository is not an onboarded app's yet (the broker
+// refuses it) or has no cicd.yaml: the planner then assumes the scaffold's, and says so.
+func readBaseCICD(ctx context.Context, git *GitHub, appRepo string) (string, bool, error) {
+	have, err := git.ReadFileIn(ctx, appRepo, cicdFile, false)
+	if err != nil {
+		if nothingExists(err) {
+			return "", false, nil
+		}
+		return "", false, err
+	}
+	if f, ok := have["found"].(bool); ok && !f {
+		return "", false, nil
+	}
+	text, ok := have["content"].(string)
+	return text, ok, nil
+}
+
+func readAssumption(owner, app string) string {
+	return "the cicd.yaml patches are made against " + owner + "/" + app + "'s cicd.yaml as it is on its default branch"
+}
+
 func (c *AirframeConfig) airframeTools(h map[string]dispatch.Handler, sc *scope, git *GitHub, gp *Glidepath) {
 	reg := c.Registry
 	h["airframe.capabilities"] = func(ctx context.Context, s *session.Session, a map[string]any) (any, error) {
@@ -168,6 +190,24 @@ func (c *AirframeConfig) airframeTools(h map[string]dispatch.Handler, sc *scope,
 		spec, base, err := specArgs(a)
 		if err != nil {
 			return nil, err
+		}
+		if base == nil && git != nil {
+			// Without baseCicd the plan is made against the app's cicd.yaml as its repository has it, read as the agents' App, when the
+			// definition may read that repository (repos.allow); otherwise the planner assumes the scaffold's, and says so.
+			if app, ok := specApp(a["spec"]); ok {
+				if canon, err := sc.repo(d, reg.Owner+"/"+app, false); err == nil {
+					if text, found, err := readBaseCICD(ctx, git, canon); err != nil {
+						return nil, err
+					} else if found {
+						cs, answer := airframe.Changeset(spec, text, reg)
+						if cs == nil {
+							return plain(answer), nil
+						}
+						cs.Assumptions = append(cs.Assumptions, readAssumption(reg.Owner, cs.App))
+						return cs.AsMap(), nil
+					}
+				}
+			}
 		}
 		return airframe.PlanAnswer(spec, base, reg), nil
 	}
@@ -273,6 +313,7 @@ func specArgs(a map[string]any) (spec, base any, err error) {
 
 const (
 	stepTenants    = "tenants"
+	cicdFile       = "cicd.yaml"
 	stepAppRepo    = "app-repo"
 	mergePersonVal = "person"
 )
@@ -370,6 +411,20 @@ func (ap *applier) apply(ctx context.Context, d *definitions.Definition, f Sessi
 		repos[r] = canon
 	}
 	ap.repos, ap.def = repos, d
+	if base == nil {
+		// The plan is made against the app's real cicd.yaml: one made against the scaffold's would send deploy.environments without
+		// the Flight environments the real file has (a list replaces in a merge patch).
+		text, found, err := readBaseCICD(ctx, ap.git, repos[ap.reg.Owner+"/"+app])
+		if err != nil {
+			return nil, err
+		}
+		if found {
+			if cs, answer = airframe.Changeset(specIn, text, ap.reg); cs == nil {
+				return plain(answer), nil
+			}
+			cs.Assumptions = append(cs.Assumptions, readAssumption(ap.reg.Owner, cs.App))
+		}
+	}
 	steps := []any{}
 	var current map[string]any
 	waiting := ""
@@ -416,6 +471,28 @@ func (ap *applier) apply(ctx context.Context, d *definitions.Definition, f Sessi
 				return nil, err
 			}
 			found = nil // the repo is not an onboarded app's yet (the broker's 403): nothing exists
+		}
+		if found == nil {
+			// Another session's pull request for this step (a person's new prompt starts a new session): merged, the step is done;
+			// open, it is the one a person merges, and no second one is opened. Its receipt is that session's, not this call's.
+			earlier, err := ap.git.EarlierPRIn(ctx, repo, app, st.ID, tenants)
+			if err != nil {
+				if !nothingExists(err) {
+					return nil, err
+				}
+				earlier = nil
+			}
+			if earlier != nil && earlier["state"] == "merged" {
+				row["status"], row["pr"], row["url"] = "merged", earlier["pr"], earlier["url"]
+				continue
+			}
+			if earlier != nil {
+				waiting = fmt.Sprintf("PR #%v for step %s is open from an earlier session: a person merges or closes it, then the next call goes on; apply never opens a second PR for a step",
+					earlier["pr"], st.ID)
+				haveWaiting = true
+				row["status"], row["pr"], row["url"], row["reason"] = "waiting", earlier["pr"], earlier["url"], waiting
+				continue
+			}
 		}
 		if found != nil && found["state"] == "merged" {
 			row["status"], row["pr"], row["url"] = "merged", found["pr"], found["url"]
@@ -483,7 +560,7 @@ func (ap *applier) apply(ctx context.Context, d *definitions.Definition, f Sessi
 				continue
 			}
 		}
-		files, verdict, why, err := ap.cicdFiles(ctx, f, app, st)
+		files, verdict, why, err := ap.cicdFiles(ctx, f, app, repo, st)
 		if err != nil {
 			var den *core.Denied
 			if !(errors.As(err, &den) && flight && humanRefusals[den.Rule]) {
@@ -657,7 +734,7 @@ func textOf(v any) string {
 // cicdFiles is _cicd_files: the step's files, with cicd.yaml as glidepath-api resolves the plan's merge patch against the
 // app's real file under the agent rules (the cicd.yaml glidepath.cicd.propose would write). (files, verdict, "", nil), or
 // (nil, nil, why, nil) while glidepath-api does not know the app yet (not onboarded: a wait, not an error).
-func (ap *applier) cicdFiles(ctx context.Context, f SessionFacts, app string, st *airframe.Step) ([]planFile, map[string]any, string, error) {
+func (ap *applier) cicdFiles(ctx context.Context, f SessionFacts, app, repo string, st *airframe.Step) ([]planFile, map[string]any, string, error) {
 	var files []planFile
 	var verdict map[string]any
 	for _, fc := range st.Files {
@@ -683,6 +760,9 @@ func (ap *applier) cicdFiles(ctx context.Context, f SessionFacts, app string, st
 				return nil, nil, "", &core.Denied{Rule: or(text(em, "rule"), "GP-API-400"), Message: or(text(em, "message"), "glidepath-api refused the cicd.yaml change"), Hint: text(em, "hint")}
 			}
 			if first, msgs := firstError(vm); first != nil {
+				if err := staleBase(vm, st.ID, repo); err != nil {
+					return nil, nil, "", err
+				}
 				return nil, nil, "", &core.Denied{Rule: or(ruleOf(first), "GP-SCOPE-001"), Message: "cicd.yaml: " + strings.Join(msgs, "; "),
 					Hint: or(text(first, "hint"), "Fix the AppSpec; a field an agent may not change needs a person.")}
 			}
@@ -703,6 +783,59 @@ func (ap *applier) cicdFiles(ctx context.Context, f SessionFacts, app string, st
 		}
 	}
 	return files, verdict, "", nil
+}
+
+// staleBase is stale_base: a GP-SCOPE refusal of a removal in a step that is not the Flight half (app-repo only adds Ground
+// environments) is APPLY-BASE-STALE, naming what the patch would remove: the plan was made against a cicd.yaml that is not the one
+// on the default branch (a merge patch's list replaces the file's, so what the stale base lacked is removed). nil otherwise.
+func staleBase(verdict map[string]any, step, repo string) error {
+	if flightHalf[step] != "" {
+		return nil
+	}
+	rules := map[string]bool{}
+	removed := map[string]bool{}
+	for _, x := range anyList(verdict["problems"]) {
+		p := obj(x)
+		r, _ := p["rule"].(string)
+		if p["severity"] != "error" || !humanRefusals[r] {
+			continue
+		}
+		rules[r] = true
+		if msg, _ := p["message"].(string); r == "GP-SCOPE-003" && strings.Contains(msg, "removed") {
+			if ptr, ok := p["pointer"].(string); ok {
+				removed[clipRunes(ptr, 100)] = true
+			}
+		}
+	}
+	if len(rules) == 0 {
+		return nil
+	}
+	for _, x := range anyList(verdict["changes"]) {
+		c := obj(x)
+		if ptr, ok := c["pointer"].(string); ok && c["change"] == "removed" {
+			removed[clipRunes(ptr, 100)] = true
+		}
+	}
+	if len(removed) == 0 {
+		return nil
+	}
+	fields := sortedKeys(removed)
+	shown := strings.Join(fields[:min(8, len(fields))], ", ")
+	if len(fields) > 8 {
+		shown += fmt.Sprintf(" and %d more", len(fields)-8)
+	}
+	return &core.Denied{Rule: "APPLY-BASE-STALE", Message: "step " + step + ": the plan was made against an outdated cicd.yaml (the base is stale), not the one on " +
+		repo + "'s default branch: its patch would remove " + shown + " (" + strings.Join(sortedKeys(rules), ", ") + ": fields only a person may change)",
+		Hint: "Call again without baseCicd: the tool reads cicd.yaml from the default branch and plans against it."}
+}
+
+func sortedKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sortStrings(out)
+	return out
 }
 
 // sameFile is whether the file in the repository is the one the plan writes: the same text, or the same YAML (a file written by

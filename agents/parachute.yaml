@@ -31,7 +31,7 @@ runtime:
   instructions: >-
     Bring app `parachute` up with airframe.apply; change nothing any other way. The spec must say EVERYTHING asked.
     1. airframe.capabilities ONCE, section `appspec`; write the spec from it, never guess fields.
-    2. airframe.plan the spec (baseCicd if you have it), at most 3 calls. Failing or needsInput: STOP, ask with human.request.
+    2. airframe.plan the spec (omit baseCicd: the tools read cicd.yaml), at most 3 calls. Failing or needsInput: STOP, ask with human.request.
     3. Anything the AppSpec cannot express: STOP, ask. Never proceed with less than asked.
     4. airframe.apply, same spec, `proposeFlight: true`; one PR per call. `awaiting-merge`: human.request "merge <url>,
     then start me again with the RESUME PROMPT": what merging it does (`merge: person` = a Flight change only a person may

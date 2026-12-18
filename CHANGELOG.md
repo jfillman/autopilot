@@ -5,6 +5,13 @@ built), `runtime-v*` and `runtime-<name>-v*`; this file says what each gateway t
 
 ## Unreleased
 
+### Fixed (I-126: `airframe.apply` resumes from any session and plans against the app's real cicd.yaml)
+- Without `baseCicd`, `airframe.apply` and `airframe.plan` read `cicd.yaml` from the app repository's default branch and plan against it. An agent cannot read a repository, so it never had a `baseCicd`, and the plan assumed the scaffold's file: the Ground step's patch then dropped the Flight environments of a real `cicd.yaml` and glidepath-api refused it with GP-SCOPE.
+- A step is found merged (or open) by its branch `agent/airframe-<app>-<step>[-<8 hex>]` from any session, not only the calling one, so a person's new prompt resumes where earlier sessions left off. A step open from another session makes the call `waiting`; no second pull request is opened. GitHub's closed list of requests gains `GET /repos/{owner}/{repo}/pulls?state=closed&per_page=100`.
+- A GP-SCOPE refusal of a removal in the Ground step is `APPLY-BASE-STALE` ("the plan was made against an outdated cicd.yaml"), naming the fields.
+- `agents/app-provisioner.yaml` and `agents/parachute.yaml` no longer say "baseCicd if you have it".
+- Tests: `tests/test_airframe_apply.py` (`test_a_new_session_finds_the_steps_other_sessions_merged_and_opens_the_next_one`, `test_a_step_whose_change_is_already_on_the_base_is_a_noop`, `test_a_patch_that_would_remove_flight_environments_is_a_stale_base`); five new Go-vs-Python cases in `backends/testdata/airframe.json`.
+
 ### Changed (I-121: an answer starts `app-provisioner`'s next run; needs a Clearance core of v0.73.0 or later)
 - `agents/app-provisioner.yaml` gets the trigger `{type: answer, keepFor: 7d, maxRounds: 15}` beside `manual`, so a person merges a pull request, answers the question, and the agent goes on by itself. Nobody pastes a RESUME PROMPT any more, except after a question expired, at the round limit, or when the AppSpec does not fit a question. Tools, scope and budgets do not change, and it still merges nothing.
 - A run started by an answer is not given the AppSpec an earlier run made from plain language, so each question ends with it as JSON: `SPEC` (final, used unchanged) or `DRAFT` (still being clarified, with the number of `airframe.plan` calls used, at most 3 in all). The next run reads a question that was cut to fit its input with `human.request.get`. An answer is only a claim: `airframe.apply` says whether the pull request is merged. The same question is asked at most twice in a row.
