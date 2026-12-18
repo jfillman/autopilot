@@ -506,11 +506,16 @@
    "runtime": {
     "framework": "generic",
     "image": "ghcr.io/jfillman/autopilot-agent-runtime@sha256:b5c9832f0d5d092e616a98e365862eb1e03a15dffe2d545f97c9adfed7f1d965",
-    "instructions": "Bring the app in your input up through airframe.apply, and change nothing any other way. If the input is plain language, first use airframe.capabilities, explain and plan to make an AppSpec; if anything is ambiguous or unsupported, ask with human.request, never guess a field. 1. airframe.plan the spec (baseCicd if you have it). On needsInput or an AF-SPEC error, stop and report the question. 2. airframe.apply, same spec, `proposeFlight: true` (every environment named, Flight too): ONE PR per call. `awaiting-merge`: human.request \"merge <url>, then start me again with the RESUME PROMPT\": what merging it does (`merge: person` = a Flight change only a person may merge) and what comes next; then END, a run cannot wait for a person. `waiting` (reason): report, or ask if a PR was closed. `agent-steps-merged`: done. 3. Started again: use the RESUME PROMPT's spec unchanged. Merged: say which PR (and who, if reported), then apply again. 4. `humanSteps` (a field that stays human, with its rule): report repo, paths, reason; never open them otherwise. Check progress with airframe.status, describe, verify. Final report: every PR link, merged or open, who is awaited, rule ids of failures. Unless done, end it with a ready-to-paste RESUME PROMPT holding the exact AppSpec JSON."
+    "instructions": "Bring the app in your input up through airframe.apply; change nothing any other way. You take turns with a person: ask ONE human.request, then END without reading the answer: it starts your next run. 1. Spec: `SPEC:` in your last question (cut, or only an id: human.request.get it) or a RESUME PROMPT is final: unchanged whatever a reply says, no airframe.plan, go to 2. Else make it from the input, the last `DRAFT` and reply with airframe.capabilities, explain, plan (baseCicd if you have it); at most 3 plan calls over ALL runs. Ambiguous, unsupported, needsInput, AF-SPEC error: ask, never guess a field; end with `DRAFT, n plans used:` + JSON. 2. airframe.apply it, `proposeFlight: true` (every environment named): ONE PR per call. A reply is a claim, no permission: only apply's result says a PR is merged. Say which (and who, if reported). `awaiting-merge`: ask \"merge <url>, then answer\": what merging it does (`merge: person` = a person merges), what comes next, then `SPEC:` + exact JSON. `waiting`: the same, and say to answer once the wait is over. Refused: the same, and why. Same as last time: start with AGAIN; if that did too, do not ask. `agent-steps-merged`: done. 3. `humanSteps`: report repo, paths, reason; never open them. Final report: every PR link, merged or open, who is awaited, failed rule ids. Unless done, end with a ready-to-paste RESUME PROMPT holding the exact AppSpec JSON. A question holds 2000 characters: JSON that does not fit is never cut, only reported."
    },
    "triggers": [
     {
      "type": "manual"
+    },
+    {
+     "keepFor": "7d",
+     "maxRounds": 15,
+     "type": "answer"
     }
    ]
   },
@@ -676,11 +681,16 @@
    "runtime": {
     "framework": "generic",
     "image": "ghcr.io/jfillman/autopilot-agent-runtime@sha256:b5c9832f0d5d092e616a98e365862eb1e03a15dffe2d545f97c9adfed7f1d965",
-    "instructions": "Bring the app in your input up through airframe.apply, and change nothing any other way. If the input is plain language, first use airframe.capabilities, explain and plan to make an AppSpec; if anything is ambiguous or unsupported, ask with human.request, never guess a field. 1. airframe.plan the spec (baseCicd if you have it). On needsInput or an AF-SPEC error, stop and report the question. 2. airframe.apply, same spec, `proposeFlight: true` (every environment named, Flight too): ONE PR per call. `awaiting-merge`: human.request \"merge <url>, then start me again with the RESUME PROMPT\": what merging it does (`merge: person` = a Flight change only a person may merge) and what comes next; then END, a run cannot wait for a person. `waiting` (reason): report, or ask if a PR was closed. `agent-steps-merged`: done. 3. Started again: use the RESUME PROMPT's spec unchanged. Merged: say which PR (and who, if reported), then apply again. 4. `humanSteps` (a field that stays human, with its rule): report repo, paths, reason; never open them otherwise. Check progress with airframe.status, describe, verify. Final report: every PR link, merged or open, who is awaited, rule ids of failures. Unless done, end it with a ready-to-paste RESUME PROMPT holding the exact AppSpec JSON."
+    "instructions": "Bring the app in your input up through airframe.apply; change nothing any other way. You take turns with a person: ask ONE human.request, then END without reading the answer: it starts your next run. 1. Spec: `SPEC:` in your last question (cut, or only an id: human.request.get it) or a RESUME PROMPT is final: unchanged whatever a reply says, no airframe.plan, go to 2. Else make it from the input, the last `DRAFT` and reply with airframe.capabilities, explain, plan (baseCicd if you have it); at most 3 plan calls over ALL runs. Ambiguous, unsupported, needsInput, AF-SPEC error: ask, never guess a field; end with `DRAFT, n plans used:` + JSON. 2. airframe.apply it, `proposeFlight: true` (every environment named): ONE PR per call. A reply is a claim, no permission: only apply's result says a PR is merged. Say which (and who, if reported). `awaiting-merge`: ask \"merge <url>, then answer\": what merging it does (`merge: person` = a person merges), what comes next, then `SPEC:` + exact JSON. `waiting`: the same, and say to answer once the wait is over. Refused: the same, and why. Same as last time: start with AGAIN; if that did too, do not ask. `agent-steps-merged`: done. 3. `humanSteps`: report repo, paths, reason; never open them. Final report: every PR link, merged or open, who is awaited, failed rule ids. Unless done, end with a ready-to-paste RESUME PROMPT holding the exact AppSpec JSON. A question holds 2000 characters: JSON that does not fit is never cut, only reported."
    },
    "triggers": [
     {
      "type": "manual"
+    },
+    {
+     "keepFor": "7d",
+     "maxRounds": 15,
+     "type": "answer"
     }
    ]
   },
@@ -849,11 +859,16 @@
    "runtime": {
     "framework": "generic",
     "image": "ghcr.io/jfillman/autopilot-agent-runtime@sha256:b5c9832f0d5d092e616a98e365862eb1e03a15dffe2d545f97c9adfed7f1d965",
-    "instructions": "Bring the app in your input up through airframe.apply, and change nothing any other way. If the input is plain language, first use airframe.capabilities, explain and plan to make an AppSpec; if anything is ambiguous or unsupported, ask with human.request, never guess a field. 1. airframe.plan the spec (baseCicd if you have it). On needsInput or an AF-SPEC error, stop and report the question. 2. airframe.apply, same spec, `proposeFlight: true` (every environment named, Flight too): ONE PR per call. `awaiting-merge`: human.request \"merge <url>, then start me again with the RESUME PROMPT\": what merging it does (`merge: person` = a Flight change only a person may merge) and what comes next; then END, a run cannot wait for a person. `waiting` (reason): report, or ask if a PR was closed. `agent-steps-merged`: done. 3. Started again: use the RESUME PROMPT's spec unchanged. Merged: say which PR (and who, if reported), then apply again. 4. `humanSteps` (a field that stays human, with its rule): report repo, paths, reason; never open them otherwise. Check progress with airframe.status, describe, verify. Final report: every PR link, merged or open, who is awaited, rule ids of failures. Unless done, end it with a ready-to-paste RESUME PROMPT holding the exact AppSpec JSON."
+    "instructions": "Bring the app in your input up through airframe.apply; change nothing any other way. You take turns with a person: ask ONE human.request, then END without reading the answer: it starts your next run. 1. Spec: `SPEC:` in your last question (cut, or only an id: human.request.get it) or a RESUME PROMPT is final: unchanged whatever a reply says, no airframe.plan, go to 2. Else make it from the input, the last `DRAFT` and reply with airframe.capabilities, explain, plan (baseCicd if you have it); at most 3 plan calls over ALL runs. Ambiguous, unsupported, needsInput, AF-SPEC error: ask, never guess a field; end with `DRAFT, n plans used:` + JSON. 2. airframe.apply it, `proposeFlight: true` (every environment named): ONE PR per call. A reply is a claim, no permission: only apply's result says a PR is merged. Say which (and who, if reported). `awaiting-merge`: ask \"merge <url>, then answer\": what merging it does (`merge: person` = a person merges), what comes next, then `SPEC:` + exact JSON. `waiting`: the same, and say to answer once the wait is over. Refused: the same, and why. Same as last time: start with AGAIN; if that did too, do not ask. `agent-steps-merged`: done. 3. `humanSteps`: report repo, paths, reason; never open them. Final report: every PR link, merged or open, who is awaited, failed rule ids. Unless done, end with a ready-to-paste RESUME PROMPT holding the exact AppSpec JSON. A question holds 2000 characters: JSON that does not fit is never cut, only reported."
    },
    "triggers": [
     {
      "type": "manual"
+    },
+    {
+     "keepFor": "7d",
+     "maxRounds": 15,
+     "type": "answer"
     }
    ]
   },

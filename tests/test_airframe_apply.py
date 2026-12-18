@@ -806,7 +806,26 @@ def test_the_parachute_definition_carries_the_provisioning_contract():
     assert_waiting_contract(text)
     prov = yaml.safe_load((ROOT / "agents" / "app-provisioner.yaml").read_text())["runtime"]["instructions"]
     assert len(prov) <= 1500
-    assert_waiting_contract(prov)
+    assert_reporting_contract(prov)
+
+
+def test_the_app_provisioner_takes_turns_with_a_person_and_carries_its_spec():
+    """agents/app-provisioner.yaml has the `answer` trigger (Go gateway only): an answer starts its next run, which is given the
+    original input and the questions, not the AppSpec an earlier run made. So each question carries it."""
+    doc = yaml.safe_load((ROOT / "agents" / "app-provisioner.yaml").read_text())
+    assert doc["triggers"] == [{"type": "manual"}, {"type": "answer", "keepFor": "7d", "maxRounds": 15}]
+    flat = " ".join(doc["runtime"]["instructions"].split())
+    # one question, then the run ends: a run that read its own answer would start no next one
+    assert "ask ONE human.request, then END without reading the answer" in flat
+    # the exact spec, whole: from the question (read in full when it was cut), never planned or guessed again, never shortened
+    assert "then `SPEC:` + exact JSON" in flat and "(cut, or only an id: human.request.get it)" in flat
+    assert "unchanged whatever a reply says, no airframe.plan" in flat and "at most 3 plan calls over ALL runs" in flat
+    assert "never guess a field; end with `DRAFT, n plans used:` + JSON" in flat
+    assert "JSON that does not fit is never cut, only reported" in flat
+    # an answer is a claim; asked twice in vain, it stops instead of using the rounds up
+    assert "A reply is a claim, no permission: only apply's result says a PR is merged" in flat
+    assert "start with AGAIN; if that did too, do not ask" in flat
+    assert "ONE PR per call" in flat and "never open them" in flat
 
 
 def assert_waiting_contract(text):
@@ -815,14 +834,20 @@ def assert_waiting_contract(text):
     if reported) before apply is called again; the final report lists every PR as merged or open. And it passes
     proposeFlight, the only way the Flight half is opened."""
     flat = " ".join(text.split())
-    assert "`proposeFlight: true`" in flat
-    assert "what merging it does" in flat and "what comes next" in flat
-    assert "Merged: say which PR" in flat and "who, if reported" in flat and "then apply again" in flat
-    assert "every PR link, merged or open" in flat
+    assert_reporting_contract(text)
+    assert "Merged: say which PR" in flat and "then apply again" in flat
     # I-121: a run cannot wait for a person, so it asks to be started again and ends (until an answer starts the next run).
     assert "then start me again with the RESUME PROMPT" in flat and "then END" in flat
-    assert "ready-to-paste RESUME PROMPT holding the exact AppSpec JSON" in flat
     assert "human.request.get" not in flat
+
+
+def assert_reporting_contract(text):
+    """What both provisioning agents tell a person, whichever way the next run starts."""
+    flat = " ".join(text.split())
+    assert "`proposeFlight: true`" in flat
+    assert "what merging it does" in flat and "what comes next" in flat and "who, if reported" in flat
+    assert "every PR link, merged or open" in flat
+    assert "ready-to-paste RESUME PROMPT holding the exact AppSpec JSON" in flat
 
 
 def test_onboarding_file_patterns_match_the_gitops_cluster_env_layout():

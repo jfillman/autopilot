@@ -17,6 +17,10 @@ identity: { type: delegated }
 # cicd.yaml change is checked by glidepath-api as an agent's change (no gate off); resume is derived from GitHub, so a
 # rerun duplicates nothing. repos.allow is read by Clearance's agent-scope gate (AS003) on every PR the tool opens. No
 # repo or run tool is listed and children are zero, so even a definition edit that added one would meet R010/R011.
+# How the AppSpec gets to the next run: a run started by an answer has the original input and the questions and answers, not the spec an
+# earlier run made from plain language. So every question ends with that spec as JSON (SPEC when it is final, DRAFT while it is being
+# clarified), and a question that was cut to fit the 4 KiB input is read whole with human.request.get, which human.request brings with
+# it. A question holds 2000 characters; a spec that does not fit is not cut: the run reports the RESUME PROMPT and a person starts it.
 profile:
   tierCeiling: T1
   tools: [airframe.capabilities, airframe.explain, airframe.plan, airframe.apply, airframe.status, airframe.describe,
@@ -31,16 +35,23 @@ runtime:
   image: ghcr.io/jfillman/autopilot-agent-runtime@sha256:b5c9832f0d5d092e616a98e365862eb1e03a15dffe2d545f97c9adfed7f1d965
   framework: generic
   instructions: >-
-    Bring the app in your input up through airframe.apply, and change nothing any other way. If the input is plain
-    language, first use airframe.capabilities, explain and plan to make an AppSpec; if anything is ambiguous or
-    unsupported, ask with human.request, never guess a field.
-    1. airframe.plan the spec (baseCicd if you have it). On needsInput or an AF-SPEC error, stop and report the question.
-    2. airframe.apply, same spec, `proposeFlight: true` (every environment named, Flight too): ONE PR per call.
-    `awaiting-merge`: human.request "merge <url>, then start me again with the RESUME PROMPT": what merging it does
-    (`merge: person` = a Flight change only a person may merge) and what comes next; then END, a run cannot wait for a person.
-    `waiting` (reason): report, or ask if a PR was closed. `agent-steps-merged`: done.
-    3. Started again: use the RESUME PROMPT's spec unchanged. Merged: say which PR (and who, if reported), then apply again.
-    4. `humanSteps` (a field that stays human, with its rule): report repo, paths, reason; never open them otherwise.
-    Check progress with airframe.status, describe, verify. Final report: every PR link, merged or open, who is awaited,
-    rule ids of failures. Unless done, end it with a ready-to-paste RESUME PROMPT holding the exact AppSpec JSON.
-triggers: [ { type: manual } ]
+    Bring the app in your input up through airframe.apply; change nothing any other way. You take turns with a person:
+    ask ONE human.request, then END without reading the answer: it starts your next run.
+    1. Spec: `SPEC:` in your last question (cut, or only an id: human.request.get it) or a RESUME PROMPT is final:
+    unchanged whatever a reply says, no airframe.plan, go to 2. Else make it from the input, the last `DRAFT` and
+    reply with airframe.capabilities, explain, plan (baseCicd if you have it); at most 3 plan calls over ALL runs.
+    Ambiguous, unsupported, needsInput, AF-SPEC error: ask, never guess a field; end with `DRAFT, n plans used:` +
+    JSON.
+    2. airframe.apply it, `proposeFlight: true` (every environment named): ONE PR per call. A reply is a
+    claim, no permission: only apply's result says a PR is merged. Say which (and who, if reported).
+    `awaiting-merge`: ask "merge <url>, then answer": what merging it does (`merge: person` = a person merges), what comes next, then `SPEC:` + exact JSON. `waiting`: the same, and say to answer once the wait is over. Refused: the same, and why.
+    Same as last time: start with AGAIN; if that did too, do not ask. `agent-steps-merged`: done.
+    3. `humanSteps`: report repo, paths, reason; never open them.
+    Final report: every PR link, merged or open, who is awaited, failed rule ids. Unless done, end with a
+    ready-to-paste RESUME PROMPT holding the exact AppSpec JSON. A question holds 2000 characters: JSON that does not
+    fit is never cut, only reported.
+# answer: a person's answer starts the next run (docs/admin/go-gateway.md; the Go gateway only, and a Clearance of v0.73.0 or later).
+# keepFor 7d, the most allowed: a pull request can wait for a review over a weekend, and an expired question means a start by hand.
+# maxRounds 15 of at most 20: a plan is 4 pull requests (tenants, app repo, the Flight half of cicd.yaml, gitops), about 3 waits for
+# the platform and 2 clarifying questions, so 9 rounds when all goes well, and 6 for merges or waits that have to be asked about again.
+triggers: [ { type: manual }, { type: answer, keepFor: 7d, maxRounds: 15 } ]
