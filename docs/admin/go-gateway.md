@@ -680,19 +680,28 @@ triggers:
 A definition without it behaves as before, the question's expiry with its session included. The code is `definitions/answer.go`,
 `dispatch/answers.go`, `triggers/answer.go` and `pgstate/answers.go`.
 
-**The schema.** Only the Go gateway has this trigger. `agent-definition.schema.json` is a byte copy of the schema the pinned Clearance
-release publishes (the generators and CI hold it to that), so it is not edited: `withAnswerTrigger` adds the form when the validator is
-built, and keeps from the copy only the trigger forms that name their type. A misspelled trigger type is therefore refused here also when a
-later Clearance release accepts any type. **No definition may use the trigger until the pinned Clearance is v0.73.0 or later**: an earlier
-core refuses the definition set that has it. The bundled `app-provisioner` uses it, so the core a gateway publishes to must be that new too.
+**The schema.** Only the Go gateway runs this trigger. `agent-definition.schema.json` is a byte copy of the schema the pinned Clearance
+release publishes (the generators and CI hold it to that), so it is not edited: the trigger's form is in `agent-definition.overlay.json`
+with the one closed list of trigger types (see below). A misspelled trigger type is therefore refused, by the gateway and the Python
+reference alike, also when a later Clearance release accepts any type. **No definition may use the trigger until the pinned Clearance is
+v0.73.0 or later**: an earlier core refuses the definition set that has it. The bundled `app-provisioner` uses it, so the core a gateway
+publishes to must be that new too.
 
 **Autopilot's profile sections.** Since Clearance v0.72.0 its schema names only the profile sections Clearance reads and passes any other
 object through unread. `profile.glidepath` and `profile.airframe` are Autopilot's, so Autopilot checks them with a schema of its own layered
 on Clearance's: `definitions/agent-definition.overlay.json` adds the two sections after Clearance's and closes the profile again
-(`additionalProperties: false`). It is the one file they are written in: the Go validator embeds it (`withOverlay`, before
-`withAnswerTrigger`), the Python reference reads it through the link `engine/schemas/agent-definition.overlay.json` (`profile.with_overlay`),
-and the generators read the layered schema from Python. An overlay section Clearance's schema already names stops both at start, so a
-person decides which one holds. `$id` in Clearance's schema is an annotation.
+(`additionalProperties: false`). It is the one file they are written in: the Go validator embeds it (`withOverlay`), the Python reference
+reads it through the link `engine/schemas/agent-definition.overlay.json` (`profile.with_overlay`), and the generators read the layered
+schema from Python. An overlay section Clearance's schema already names stops both at start, so a person decides which one holds. `$id` in
+Clearance's schema is an annotation.
+
+**The trigger types are closed.** Since v0.73.0 Clearance's schema takes any trigger type it does not know. The overlay's `triggers.types`
+is the one list of the types a definition may name (`manual`, `interval`, `alert`, `event`, `answer`), and `triggers.forms` adds the forms
+Clearance does not publish (`answer`). Of Clearance's trigger forms only those whose `type` is a `const` in the list are kept, the open form
+is dropped, and the overlay's forms are added after them (Go `withTriggerTypes`, Python `profile.with_trigger_types`, the same rule). A type
+Clearance names that the list does not, a listed type with no form, or a form added twice stops both at start. Go and Python decide every
+trigger case of the fixtures alike: `TestGoAndPythonAgreeOnEveryTriggerCase` fails on any difference about which trigger a definition may
+have, and `TestGoAndPythonReadTheSameTriggerForms` holds the forms the validator reads to the ones Python validated the fixtures with.
 
 **Which questions start a run.** One asked by a person's in-cluster run: a top-level session with a run and a known input, of an agent whose
 live definition has the trigger. A child run's question does not (a new top-level run would leave its parent's budget), nor does one from a

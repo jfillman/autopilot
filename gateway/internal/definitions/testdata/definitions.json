@@ -14084,21 +14084,17 @@
    "xr": "gate-triage"
   },
   {
-   "go": {
-    "rejected": "schema: gate-triage: triggers/0: {'type': 'interval'} is not valid under any of the given schemas"
-   },
    "group": "triggers",
    "name": "trigger: interval missing every",
    "owner": "group:default/team-gate",
    "python": {
-    "rejected": "schema: gate-triage: triggers/0/type: 'interval' should not be valid under {'enum': ['manual', 'interval', 'alert', 'event']}"
+    "rejected": "schema: gate-triage: triggers/0: {'type': 'interval'} is not valid under any of the given schemas"
    },
    "reserved": [
     "researcher",
     "triage-agent"
    ],
    "text": "name: gate-triage\ndescription: Reads a failed run and proposes a fix.\nowner: group:default/team-gate\nkind: event\nidentity:\n  type: workload\n  serviceAccount: autopilot-runs/gate-triage\nprofile:\n  tierCeiling: T1\n  tools:\n  - glidepath.runs.list\n  - repo.file.get\n  - repo.pr.open\n  glidepath:\n    apps:\n    - gate-api\n  repos:\n    allow:\n    - acme/gate-api\n  models:\n  - claude-sonnet-5-5\n  network: clearance+model\n  compute: small\n  limits:\n    ttlMinutes: 20\n    toolCalls: 60\n    githubCalls: 40\n    openPrs: 1\n    modelTokens: 400000\n    children: 0\nruntime:\n  image: ghcr.io/acme/runtime@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n  framework: generic\n  instructions: Find why the run failed.\ntriggers:\n- type: interval\n",
-   "why": "the trigger types are closed: Clearance's schema (v0.73.0 on) passes a trigger type it does not know, and refuses a known type that does not fit its form in other words; the Go gateway keeps only the forms that name their type, plus the answer trigger it adds (answer.go), so a misspelled type is refused here as it was before Clearance opened them",
    "xr": "gate-triage"
   },
   {
@@ -14256,178 +14252,31 @@
    "xr": "gate-triage"
   },
   {
-   "go": {
-    "rejected": "schema: gate-triage: triggers/0: {'type': 'manual', 'x': 1} is not valid under any of the given schemas"
-   },
    "group": "triggers",
    "name": "trigger: manual with an extra",
    "owner": "group:default/team-gate",
    "python": {
-    "rejected": "schema: gate-triage: triggers/0/type: 'manual' should not be valid under {'enum': ['manual', 'interval', 'alert', 'event']}"
+    "rejected": "schema: gate-triage: triggers/0: {'type': 'manual', 'x': 1} is not valid under any of the given schemas"
    },
    "reserved": [
     "researcher",
     "triage-agent"
    ],
    "text": "name: gate-triage\ndescription: Reads a failed run and proposes a fix.\nowner: group:default/team-gate\nkind: event\nidentity:\n  type: workload\n  serviceAccount: autopilot-runs/gate-triage\nprofile:\n  tierCeiling: T1\n  tools:\n  - glidepath.runs.list\n  - repo.file.get\n  - repo.pr.open\n  glidepath:\n    apps:\n    - gate-api\n  repos:\n    allow:\n    - acme/gate-api\n  models:\n  - claude-sonnet-5-5\n  network: clearance+model\n  compute: small\n  limits:\n    ttlMinutes: 20\n    toolCalls: 60\n    githubCalls: 40\n    openPrs: 1\n    modelTokens: 400000\n    children: 0\nruntime:\n  image: ghcr.io/acme/runtime@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n  framework: generic\n  instructions: Find why the run failed.\ntriggers:\n- type: manual\n  x: 1\n",
-   "why": "the trigger types are closed: Clearance's schema (v0.73.0 on) passes a trigger type it does not know, and refuses a known type that does not fit its form in other words; the Go gateway keeps only the forms that name their type, plus the answer trigger it adds (answer.go), so a misspelled type is refused here as it was before Clearance opened them",
    "xr": "gate-triage"
   },
   {
-   "go": {
-    "rejected": "schema: gate-triage: triggers/0: {'type': 'cron'} is not valid under any of the given schemas"
-   },
    "group": "triggers",
    "name": "trigger: unknown type",
    "owner": "group:default/team-gate",
    "python": {
-    "loaded": {
-     "agent": {
-      "identity_type": "workload",
-      "kind": "event",
-      "limits": {
-       "children": 0,
-       "compute": "small",
-       "github_calls": 40,
-       "model_tokens": 400000,
-       "models": [
-        "claude-sonnet-5-5"
-       ],
-       "network": "clearance+model",
-       "open_prs": 1,
-       "tier_ceiling": "T1",
-       "tool_calls": 60,
-       "tools": [
-        "glidepath.runs.list",
-        "repo.file.get",
-        "repo.pr.open"
-       ],
-       "ttl_minutes": 20
-      },
-      "name": "gate-triage",
-      "service_account": "autopilot-runs/gate-triage"
-     },
-     "doc": {
-      "description": "Reads a failed run and proposes a fix.",
-      "identity": {
-       "serviceAccount": "autopilot-runs/gate-triage",
-       "type": "workload"
-      },
-      "kind": "event",
-      "name": "gate-triage",
-      "owner": "group:default/team-gate",
-      "profile": {
-       "compute": "small",
-       "glidepath": {
-        "apps": [
-         "gate-api"
-        ]
-       },
-       "limits": {
-        "children": 0,
-        "githubCalls": 40,
-        "modelTokens": 400000,
-        "openPrs": 1,
-        "toolCalls": 60,
-        "ttlMinutes": 20
-       },
-       "models": [
-        "claude-sonnet-5-5"
-       ],
-       "network": "clearance+model",
-       "repos": {
-        "allow": [
-         "acme/gate-api"
-        ]
-       },
-       "tierCeiling": "T1",
-       "tools": [
-        "glidepath.runs.list",
-        "repo.file.get",
-        "repo.pr.open"
-       ]
-      },
-      "runtime": {
-       "framework": "generic",
-       "image": "ghcr.io/acme/runtime@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-       "instructions": "Find why the run failed."
-      },
-      "triggers": [
-       {
-        "type": "cron"
-       }
-      ]
-     },
-     "name": "gate-triage",
-     "runs_in": "cluster",
-     "scope": {
-      "agent_kind": "event",
-      "api_allow": [],
-      "deny_paths": [
-       ".tekton/**",
-       "**/.tekton/**",
-       "CODEOWNERS",
-       "**/CODEOWNERS",
-       ".github/**",
-       "**/appproject*.yaml",
-       "**/AppProject*.yaml",
-       "release.yaml",
-       "**/release.yaml",
-       "*.release.yaml",
-       "**/*.release.yaml"
-      ],
-      "field_allow": [],
-      "field_deny": [
-       "/extraManifests",
-       "/networkPolicy",
-       "/httpRoute",
-       "/release",
-       "/releaseTracking",
-       "/rollout/image"
-      ],
-      "profile": {
-       "compute": "small",
-       "glidepath": {
-        "apps": [
-         "gate-api"
-        ]
-       },
-       "limits": {
-        "children": 0,
-        "githubCalls": 40,
-        "modelTokens": 400000,
-        "openPrs": 1,
-        "toolCalls": 60,
-        "ttlMinutes": 20
-       },
-       "models": [
-        "claude-sonnet-5-5"
-       ],
-       "network": "clearance+model",
-       "repos": {
-        "allow": [
-         "acme/gate-api"
-        ]
-       },
-       "tierCeiling": "T1",
-       "tools": [
-        "glidepath.runs.list",
-        "repo.file.get",
-        "repo.pr.open"
-       ]
-      },
-      "repos_allow": [
-       "acme/gate-api"
-      ]
-     }
-    }
+    "rejected": "schema: gate-triage: triggers/0: {'type': 'cron'} is not valid under any of the given schemas"
    },
    "reserved": [
     "researcher",
     "triage-agent"
    ],
    "text": "name: gate-triage\ndescription: Reads a failed run and proposes a fix.\nowner: group:default/team-gate\nkind: event\nidentity:\n  type: workload\n  serviceAccount: autopilot-runs/gate-triage\nprofile:\n  tierCeiling: T1\n  tools:\n  - glidepath.runs.list\n  - repo.file.get\n  - repo.pr.open\n  glidepath:\n    apps:\n    - gate-api\n  repos:\n    allow:\n    - acme/gate-api\n  models:\n  - claude-sonnet-5-5\n  network: clearance+model\n  compute: small\n  limits:\n    ttlMinutes: 20\n    toolCalls: 60\n    githubCalls: 40\n    openPrs: 1\n    modelTokens: 400000\n    children: 0\nruntime:\n  image: ghcr.io/acme/runtime@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n  framework: generic\n  instructions: Find why the run failed.\ntriggers:\n- type: cron\n",
-   "why": "the trigger types are closed: Clearance's schema (v0.73.0 on) passes a trigger type it does not know, and refuses a known type that does not fit its form in other words; the Go gateway keeps only the forms that name their type, plus the answer trigger it adds (answer.go), so a misspelled type is refused here as it was before Clearance opened them",
    "xr": "gate-triage"
   },
   {
@@ -16085,181 +15934,31 @@
    "xr": "gate-triage"
   },
   {
-   "go": {
-    "rejected": "schema: gate-triage: triggers/0: {'type': 'event', 'bindingKey': 'a'} is not valid under any of the given schemas"
-   },
    "group": "triggers",
    "name": "trigger: event without source",
    "owner": "group:default/team-gate",
    "python": {
-    "rejected": "schema: gate-triage: triggers/0/type: 'event' should not be valid under {'enum': ['manual', 'interval', 'alert', 'event']}"
+    "rejected": "schema: gate-triage: triggers/0: {'type': 'event', 'bindingKey': 'a'} is not valid under any of the given schemas"
    },
    "reserved": [
     "researcher",
     "triage-agent"
    ],
    "text": "name: gate-triage\ndescription: Reads a failed run and proposes a fix.\nowner: group:default/team-gate\nkind: event\nidentity:\n  type: workload\n  serviceAccount: autopilot-runs/gate-triage\nprofile:\n  tierCeiling: T1\n  tools:\n  - glidepath.runs.list\n  - repo.file.get\n  - repo.pr.open\n  glidepath:\n    apps:\n    - gate-api\n  repos:\n    allow:\n    - acme/gate-api\n  models:\n  - claude-sonnet-5-5\n  network: clearance+model\n  compute: small\n  limits:\n    ttlMinutes: 20\n    toolCalls: 60\n    githubCalls: 40\n    openPrs: 1\n    modelTokens: 400000\n    children: 0\nruntime:\n  image: ghcr.io/acme/runtime@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n  framework: generic\n  instructions: Find why the run failed.\ntriggers:\n- type: event\n  bindingKey: a\n",
-   "why": "the trigger types are closed: Clearance's schema (v0.73.0 on) passes a trigger type it does not know, and refuses a known type that does not fit its form in other words; the Go gateway keeps only the forms that name their type, plus the answer trigger it adds (answer.go), so a misspelled type is refused here as it was before Clearance opened them",
    "xr": "gate-triage"
   },
   {
-   "go": {
-    "rejected": "schema: gate-triage: triggers/1: {'type': 'cron'} is not valid under any of the given schemas"
-   },
    "group": "triggers",
    "name": "trigger: two triggers one bad",
    "owner": "group:default/team-gate",
    "python": {
-    "loaded": {
-     "agent": {
-      "identity_type": "workload",
-      "kind": "event",
-      "limits": {
-       "children": 0,
-       "compute": "small",
-       "github_calls": 40,
-       "model_tokens": 400000,
-       "models": [
-        "claude-sonnet-5-5"
-       ],
-       "network": "clearance+model",
-       "open_prs": 1,
-       "tier_ceiling": "T1",
-       "tool_calls": 60,
-       "tools": [
-        "glidepath.runs.list",
-        "repo.file.get",
-        "repo.pr.open"
-       ],
-       "ttl_minutes": 20
-      },
-      "name": "gate-triage",
-      "service_account": "autopilot-runs/gate-triage"
-     },
-     "doc": {
-      "description": "Reads a failed run and proposes a fix.",
-      "identity": {
-       "serviceAccount": "autopilot-runs/gate-triage",
-       "type": "workload"
-      },
-      "kind": "event",
-      "name": "gate-triage",
-      "owner": "group:default/team-gate",
-      "profile": {
-       "compute": "small",
-       "glidepath": {
-        "apps": [
-         "gate-api"
-        ]
-       },
-       "limits": {
-        "children": 0,
-        "githubCalls": 40,
-        "modelTokens": 400000,
-        "openPrs": 1,
-        "toolCalls": 60,
-        "ttlMinutes": 20
-       },
-       "models": [
-        "claude-sonnet-5-5"
-       ],
-       "network": "clearance+model",
-       "repos": {
-        "allow": [
-         "acme/gate-api"
-        ]
-       },
-       "tierCeiling": "T1",
-       "tools": [
-        "glidepath.runs.list",
-        "repo.file.get",
-        "repo.pr.open"
-       ]
-      },
-      "runtime": {
-       "framework": "generic",
-       "image": "ghcr.io/acme/runtime@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-       "instructions": "Find why the run failed."
-      },
-      "triggers": [
-       {
-        "type": "manual"
-       },
-       {
-        "type": "cron"
-       }
-      ]
-     },
-     "name": "gate-triage",
-     "runs_in": "cluster",
-     "scope": {
-      "agent_kind": "event",
-      "api_allow": [],
-      "deny_paths": [
-       ".tekton/**",
-       "**/.tekton/**",
-       "CODEOWNERS",
-       "**/CODEOWNERS",
-       ".github/**",
-       "**/appproject*.yaml",
-       "**/AppProject*.yaml",
-       "release.yaml",
-       "**/release.yaml",
-       "*.release.yaml",
-       "**/*.release.yaml"
-      ],
-      "field_allow": [],
-      "field_deny": [
-       "/extraManifests",
-       "/networkPolicy",
-       "/httpRoute",
-       "/release",
-       "/releaseTracking",
-       "/rollout/image"
-      ],
-      "profile": {
-       "compute": "small",
-       "glidepath": {
-        "apps": [
-         "gate-api"
-        ]
-       },
-       "limits": {
-        "children": 0,
-        "githubCalls": 40,
-        "modelTokens": 400000,
-        "openPrs": 1,
-        "toolCalls": 60,
-        "ttlMinutes": 20
-       },
-       "models": [
-        "claude-sonnet-5-5"
-       ],
-       "network": "clearance+model",
-       "repos": {
-        "allow": [
-         "acme/gate-api"
-        ]
-       },
-       "tierCeiling": "T1",
-       "tools": [
-        "glidepath.runs.list",
-        "repo.file.get",
-        "repo.pr.open"
-       ]
-      },
-      "repos_allow": [
-       "acme/gate-api"
-      ]
-     }
-    }
+    "rejected": "schema: gate-triage: triggers/1: {'type': 'cron'} is not valid under any of the given schemas"
    },
    "reserved": [
     "researcher",
     "triage-agent"
    ],
    "text": "name: gate-triage\ndescription: Reads a failed run and proposes a fix.\nowner: group:default/team-gate\nkind: event\nidentity:\n  type: workload\n  serviceAccount: autopilot-runs/gate-triage\nprofile:\n  tierCeiling: T1\n  tools:\n  - glidepath.runs.list\n  - repo.file.get\n  - repo.pr.open\n  glidepath:\n    apps:\n    - gate-api\n  repos:\n    allow:\n    - acme/gate-api\n  models:\n  - claude-sonnet-5-5\n  network: clearance+model\n  compute: small\n  limits:\n    ttlMinutes: 20\n    toolCalls: 60\n    githubCalls: 40\n    openPrs: 1\n    modelTokens: 400000\n    children: 0\nruntime:\n  image: ghcr.io/acme/runtime@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n  framework: generic\n  instructions: Find why the run failed.\ntriggers:\n- type: manual\n- type: cron\n",
-   "why": "the trigger types are closed: Clearance's schema (v0.73.0 on) passes a trigger type it does not know, and refuses a known type that does not fit its form in other words; the Go gateway keeps only the forms that name their type, plus the answer trigger it adds (answer.go), so a misspelled type is refused here as it was before Clearance opened them",
    "xr": "gate-triage"
   },
   {
@@ -40625,6 +40324,151 @@
      ]
     }
    ]
+  }
+ ],
+ "trigger_forms": [
+  {
+   "additionalProperties": false,
+   "properties": {
+    "type": {
+     "const": "manual"
+    }
+   },
+   "required": [
+    "type"
+   ],
+   "type": "object"
+  },
+  {
+   "additionalProperties": false,
+   "properties": {
+    "every": {
+     "pattern": "^[0-9]+[mh]$",
+     "type": "string"
+    },
+    "type": {
+     "const": "interval"
+    }
+   },
+   "required": [
+    "type",
+    "every"
+   ],
+   "type": "object"
+  },
+  {
+   "additionalProperties": false,
+   "properties": {
+    "match": {
+     "additionalProperties": {
+      "type": "string"
+     },
+     "minProperties": 1,
+     "type": "object"
+    },
+    "type": {
+     "const": "alert"
+    }
+   },
+   "required": [
+    "type",
+    "match"
+   ],
+   "type": "object"
+  },
+  {
+   "additionalProperties": false,
+   "properties": {
+    "bindingKey": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "brokerRef": {
+     "type": "string"
+    },
+    "exchange": {
+     "minLength": 1,
+     "type": "string"
+    },
+    "maxPerHour": {
+     "maximum": 600,
+     "minimum": 1,
+     "type": "integer"
+    },
+    "source": {
+     "const": "rabbitmq"
+    },
+    "type": {
+     "const": "event"
+    }
+   },
+   "required": [
+    "type",
+    "source",
+    "exchange",
+    "bindingKey"
+   ],
+   "type": "object"
+  },
+  {
+   "additionalProperties": false,
+   "description": "An event from the CI/CD event source: bindingKey matches the event's routing key <app>.<subject>.<predicate> with AMQP topic semantics; match keys are dotted paths into the CDEvent (e.g. subject.content.outcome), each equal to its string value.",
+   "properties": {
+    "bindingKey": {
+     "minLength": 1,
+     "pattern": "^[a-z0-9*#][a-z0-9*#.-]*$",
+     "type": "string"
+    },
+    "match": {
+     "additionalProperties": {
+      "type": "string"
+     },
+     "minProperties": 1,
+     "propertyNames": {
+      "pattern": "^[A-Za-z0-9_]+(\\.[A-Za-z0-9_]+)*$"
+     },
+     "type": "object"
+    },
+    "maxPerHour": {
+     "maximum": 600,
+     "minimum": 1,
+     "type": "integer"
+    },
+    "source": {
+     "const": "glidepath"
+    },
+    "type": {
+     "const": "event"
+    }
+   },
+   "required": [
+    "type",
+    "source",
+    "bindingKey"
+   ],
+   "type": "object"
+  },
+  {
+   "additionalProperties": false,
+   "description": "A person's answer to human.request starts the agent's next run in the same task. Only for task agents that have human.request. keepFor (at most 7d, default 72h) is how long a question can be answered; maxRounds is how many runs answers may start in one task.",
+   "properties": {
+    "keepFor": {
+     "pattern": "^[0-9]+[mhd]$",
+     "type": "string"
+    },
+    "maxRounds": {
+     "maximum": 20,
+     "minimum": 1,
+     "type": "integer"
+    },
+    "type": {
+     "const": "answer"
+    }
+   },
+   "required": [
+    "type"
+   ],
+   "type": "object"
   }
  ]
 }
