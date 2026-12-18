@@ -86,6 +86,10 @@ def _seg_wrap(cls):
             return self._seg("earlier_pr", {"repo": repo, "app": app, "step": step, "tenants": tenants},
                              lambda: super(Rec, self).earlier_pr(repo, app, step, tenants=tenants))
 
+        def read_default(self, repo, path, *, tenants=False):
+            return self._seg("read_default", {"repo": repo, "path": path, "tenants": tenants},
+                             lambda: super(Rec, self).read_default(repo, path, tenants=tenants))
+
         def pr_paths(self, repo, number, *, tenants=False):
             return self._seg("pr_paths", {"repo": repo, "n": number, "tenants": tenants}, lambda: super(Rec, self).pr_paths(repo, number, tenants=tenants))
 
@@ -141,7 +145,7 @@ def go_seg(seg, py, branch_names, files_of=None):
     """What Go sends for the requests `py` Python sent in one method."""
     m, a, res = seg["m"], seg["args"], seg["res"]
     repo = a.get("repo", T_REPO).lower() if "repo" in a else T_REPO
-    if m in ("pr_paths", "onboarding_prs", "earlier_pr"):
+    if m in ("pr_paths", "onboarding_prs", "earlier_pr", "read_default"):
         return [rename(r, branch_names) for r in py]
     if m == "find_pr":
         out = [rename(r, branch_names) for r in py]
@@ -541,11 +545,18 @@ pipelines:
 """
 
 
-def earlier_item(repo, number, step, part, sha, state="open", merged=False):
+def earlier_item(repo, number, step, part, sha, state="open", merged=False, base="main"):
     """A pull request another session opened for a step: its branch carries that session's part (the Go gateway's naming)."""
     return {"number": number, "html_url": f"https://github.com/{repo}/pull/{number}", "state": "closed" if merged else state,
-            "merged_at": "2026-11-10T00:00:00Z" if merged else None,
+            "merged_at": "2026-11-10T00:00:00Z" if merged else None, "base": {"ref": base},
             "head": {"ref": f"agent/airframe-parachute-{step}-{part}", "sha": sha, "repo": {"full_name": repo}}}
+
+
+def planned_files(step, base_cicd=None):
+    """The files of one step of the fixture plan, as apply writes them: a step whose files are these on the default branch is done."""
+    cs, _ = fake_airframe(registry=REG).changeset(copy.deepcopy(SPEC), base_cicd)
+    st = next(s for s in cs.steps if s.id == step)
+    return {f.path: airframe_apply._text(f.content) for f in st.files}
 
 
 def file_route(repo, path, text):
@@ -621,11 +632,12 @@ def apply_cases():
                                                            f"GET /repos/{T_REPO}/pulls?head=o%3A{STEP_BRANCH['tenants'][1].replace('/', '%2F')}&state=all&per_page=5": jsr(500, {"message": "oops"})}))
     apply_case("the broker refuses the tenants repository", base_world(extra={"POST /b/agent-installation-token": jsr(403, {"error": "no"})}))
     # 16. I-126: a new session resumes from the steps earlier sessions opened, with the plan made against the app's real cicd.yaml
+    done = {**{k: v for p, t in planned_files("tenants", REAL_CICD).items() for k, v in file_route(T_REPO, p, t).items()},
+            **{k: v for p, t in planned_files("app-repo", REAL_CICD).items() for k, v in file_route(APP_REPO, p, t).items()}}
     apply_case("a new session finds the steps earlier sessions merged and opens the next one", base_world(extra={
+        **done,
+        # merged pull requests of the steps' branches are never what makes a step done: its files on the default branch are
         **listed_route(T_REPO, "closed", [earlier_item(T_REPO, 21, "tenants", "0badc0de", HEAD1, merged=True)]),
-        **listed_route(APP_REPO, "closed", [earlier_item(APP_REPO, 23, "cicd-flight", "1234abcd", HEAD2, merged=True),
-                                            earlier_item(APP_REPO, 22, "app-repo", "1234abcd", HEAD2, merged=True),
-                                            earlier_item(APP_REPO, 20, "app-repo", "77777777", HEAD2, state="closed")]),
         **file_route(APP_REPO, "cicd.yaml", REAL_CICD),
         **file_route(GITOPS_REPO, "up-cluster/staging/values.yaml", "# Scaffolded.\nenvName: staging\n"),
         **file_route(GITOPS_REPO, "up-cluster/prod/values.yaml", "# Scaffolded.\nenvName: prod\n")}), args={"proposeFlight": True})
@@ -638,7 +650,11 @@ def apply_cases():
                                                                                                          "repo": {"full_name": T_REPO}}},
                                         {**earlier_item(T_REPO, 27, "tenants", "0badc0de", HEAD1), "head": {"ref": "agent/airframe-parachute-tenants-0BADC0DE", "sha": HEAD1,
                                                                                                          "repo": {"full_name": T_REPO}}}])}))
-    apply_case("the closed pulls list fails", base_world(extra={f"GET /repos/{T_REPO}/pulls?state=closed&per_page=100": jsr(500, {"message": "oops"})}))
+    apply_case("the open pulls list fails", base_world(extra={f"GET /repos/{T_REPO}/pulls?state=open&per_page=100": jsr(500, {"message": "oops"})}))
+    apply_case("an open pull request of the step into another branch is not waited for", base_world(extra={
+        **listed_route(T_REPO, "open", [earlier_item(T_REPO, 21, "tenants", "0badc0de", HEAD1, base="release")])}))
+    apply_case("an app's cicd.yaml over 1 MiB is said as an assumption", base_world(extra={**tenants_merged(),
+        f"GET /repos/{APP_REPO}/contents/cicd.yaml?ref=main": jsr(200, {"type": "file", "encoding": "base64", "size": 2 << 20, "sha": "f", "content": ""})}))
     removal = {"changes": [{"pointer": "/deploy/environments/2", "change": "removed"}, {"pointer": "/deploy/environments/3", "change": "removed"}],
                "problems": [{"pointer": "/deploy/environments/2", "rule": "GP-SCOPE-003", "severity": "error", "message": "Flight environment 'staging' removed"},
                             {"pointer": "/deploy/environments/3", "rule": "GP-SCOPE-003", "severity": "error", "message": "Flight environment 'prod' removed"},

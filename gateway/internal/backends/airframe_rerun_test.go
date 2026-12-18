@@ -116,6 +116,8 @@ func TestOtherListsAreStillComparedWhole(t *testing.T) {
 		"env:\n- {name: A, value: x}\n- {name: A, value: y}\n",
 		"env:\n- {value: x}\n",
 		"env: [a]\n",
+		"env:\n- {name: 5, value: x}\n",                                    // a name that is not a string
+		"env:\n- {name: URL, value: http://myendpoint.io}\n- {value: x}\n", // only some items have a name
 	} {
 		held := []string{}
 		plan := plannedEnv(t, text)

@@ -86,10 +86,12 @@ class Hub:
             repo = f"{body['owner']}/{body['repo']}"
             ok = ("app" not in body) if repo == TENANTS else (repo in self.onboarded and body.get("app") == body["repo"].removeprefix("gitops-"))
             return (200, b'{"token": "ghs_x", "expiresAt": "z"}') if ok else (403, b'{"error": "not allowed"}')
-        m = re.match(r"https://api\.github\.test/repos/([^/]+/[^/]+)(/.*)$", url)
-        repo, rest = m.group(1), m.group(2)
+        m = re.match(r"https://api\.github\.test/repos/([^/]+/[^/]+)(/.*)?$", url)
+        repo, rest = m.group(1), m.group(2) or ""
         if repo not in self.repos:
             return 404, b"{}"
+        if method == "GET" and rest == "":
+            return 200, json.dumps({"default_branch": "main"}).encode()
         branches = self.repos[repo]
         if method == "GET" and (g := re.match(r"/git/ref/heads/(.+)$", rest)):
             return (200, json.dumps({"object": {"sha": branches.get(g.group(1) + "\0commit", f"sha-{repo}-{g.group(1)}")}}).encode()) if g.group(1) in branches else (404, b"{}")
@@ -125,7 +127,8 @@ class Hub:
             state = q.get("state", ["open"])[0]
             out = [{"number": p["number"], "state": p["state"], "merged_at": p["merged_at"],
                     "html_url": f"https://github.com/{repo}/pull/{p['number']}",
-                    "head": {"ref": p["head"], "sha": branches.get(p["head"] + "\0commit", "0" * 40), "repo": {"full_name": repo}}}
+                    "head": {"ref": p["head"], "sha": branches.get(p["head"] + "\0commit", "0" * 40), "repo": {"full_name": repo}},
+                    "base": {"ref": p["base"]}}
                    for p in reversed(self.prs.get(repo, [])) if (p["head"] == head if head is not None else state in ("all", p["state"]))]
             return 200, json.dumps(out).encode()
         if method == "GET" and (g := re.match(r"/pulls/(\d+)/files", rest)):
@@ -363,7 +366,7 @@ def in_session(monkeypatch, part):
 
 def test_a_new_session_finds_the_steps_other_sessions_merged_and_opens_the_next_one(git, gp, hub, monkeypatch):
     """atc's run: tenants merged from one session, app-repo and cicd-flight from another; a person's new prompt starts a third,
-    which has no baseCicd. Nothing is opened again: those steps are merged (found by their branch in any session), the plan is
+    which has no baseCicd. Nothing is opened again: those steps' files are on the default branch (no-ops), the plan is
     made against the real cicd.yaml (so no patch drops the Flight environments) and the next step is gitops."""
     in_session(monkeypatch, "0badc0de")
     out = apply(git, gp, proposeFlight=True)
@@ -383,7 +386,7 @@ def test_a_new_session_finds_the_steps_other_sessions_merged_and_opens_the_next_
     in_session(monkeypatch, "feedf00d")
     new = apply(git, gp, proposeFlight=True)
     st = statuses(new)
-    assert st["tenants"] == "merged" and st["app-repo"] == "merged"
+    assert st["tenants"] == "noop" and st["app-repo"] == "noop", "done is decided by the files on the default branch"
     assert "cicd-flight" not in st, "the real cicd.yaml already has the Flight environments and the release step: nothing to do"
     assert new["state"] == "awaiting-merge" and new["step"] == "gitops" and new["repo"] == GITOPS and new["resumed"] is False
     assert {r: len(p) for r, p in hub.prs.items() if r != GITOPS} == before and len(hub.prs[GITOPS]) == 1
@@ -397,6 +400,42 @@ def test_a_new_session_finds_the_steps_other_sessions_merged_and_opens_the_next_
     # airframe.plan without baseCicd makes the same plan
     planned = airframe_apply.plan(git, fake_airframe(), {"spec": SPEC})
     assert [s["id"] for s in planned["steps"]] == [s["id"] for s in new["steps"]]
+
+
+def test_a_merged_pr_of_another_session_does_not_make_a_step_done_and_an_open_one_counts_only_into_the_default_branch(git, gp, hub, monkeypatch):
+    """A step is done by content, never by a branch name: a merged PR of the step's branch whose change is not on the default
+    branch (merged into another branch, or an old one from an earlier spec) does not skip the step. An open PR from another
+    session counts only when it targets the default branch."""
+    out = apply(git, gp)
+    hub.merge(TENANTS, out["pr"])
+    hub.create_repo(APP)
+    hub.repos[APP]["release"] = {}
+    hub.prs.setdefault(APP, []).append({"number": 800, "head": "agent/airframe-parachute-app-repo-0badc0de", "state": "closed",
+                                        "merged_at": "2026-11-01T00:00:00Z", "title": "old", "body": "", "base": "main"})
+    hub.prs[APP].append({"number": 801, "head": "agent/airframe-parachute-app-repo-1234abcd", "state": "open", "merged_at": None,
+                         "title": "elsewhere", "body": "", "base": "release"})
+    hub.repos[APP]["agent/airframe-parachute-app-repo-1234abcd"] = {}
+    second = apply(git, gp)
+    assert second["state"] == "awaiting-merge" and second["step"] == "app-repo" and second["resumed"] is False
+    assert statuses(second)["app-repo"] == "open" and second["pr"] not in (800, 801)
+
+
+def test_an_unreadable_cicd_yaml_is_said_as_an_assumption(git, gp, hub, monkeypatch):
+    out = apply(git, gp)
+    assert any("could not be read (refused: GH-REPO-NOT-APP)" in a for a in out["assumptions"]), "the app repo does not exist yet"
+    hub.merge(TENANTS, out["pr"])
+    hub.create_repo(APP)
+    real = git.read_default
+    for have, why in (({"path": "cicd.yaml", "ref": "main", "type": "dir", "entries": []}, "not a file"),
+                      ({"path": "cicd.yaml", "ref": "main", "type": "file", "size": 2 << 20, "content": None, "note": "too large to return (over 1 MiB)"},
+                       "too large to return (over 1 MiB)")):
+        monkeypatch.setattr(git, "read_default", lambda repo, path, **kw: have)
+        planned = airframe_apply.plan(git, fake_airframe(), {"spec": SPEC})
+        assert f"jfillman/parachute's cicd.yaml could not be read ({why}): the cicd.yaml patches assume the scaffold's" in planned["assumptions"]
+        assert any("no current cicd.yaml was given" in a for a in planned["assumptions"])
+    monkeypatch.setattr(git, "read_default", real)
+    planned = airframe_apply.plan(git, fake_airframe(), {"spec": SPEC})
+    assert not any("could not be read" in a for a in planned["assumptions"]), "no cicd.yaml at all is the planner's own assumption"
 
 
 def test_a_step_whose_change_is_already_on_the_base_is_a_noop(git, gp, hub):
@@ -732,7 +771,9 @@ def test_env_merge_by_name_never_removes_a_name_only_the_file_holds():
 
 
 def test_other_lists_are_still_compared_whole():
-    for text in ("rollout:\n  steps:\n  - setWeight: 50\n", "env:\n- {name: A, value: x}\n- {name: A, value: y}\n", "env:\n- {value: x}\n", "env: [a]\n"):
+    for text in ("rollout:\n  steps:\n  - setWeight: 50\n", "env:\n- {name: A, value: x}\n- {name: A, value: y}\n", "env:\n- {value: x}\n", "env: [a]\n",
+                 "env:\n- {name: 5, value: x}\n",                          # a name that is not a string
+                 "env:\n- {name: URL, value: http://myendpoint.io}\n- {value: x}\n"):   # only some items have a name
         held = []
         with pytest.raises(Denied) as e:
             _merge(text, held)

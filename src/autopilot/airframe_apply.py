@@ -38,9 +38,10 @@ Resume is derived from GitHub, never from state kept here. Each step's branch is
 receipt was recorded) is finished by the next call: the PR the branch already has is returned, a branch without one gets
 its PR once its files are checked to be the ones this plan writes (APPLY-BRANCH-DIVERGED otherwise), and a merged step
 is skipped. A run killed at any point and started again with the same spec ends in the same PRs, no duplicates.
-A step another session opened (a person's new prompt starts a new session; the Go gateway names each session's branch
-agent/airframe-<app>-<step>-<8 hex>) is found by that name in any session (GitHubPRs.earlier_pr): merged, it is done; open,
-the call waits for a person to merge or close it and never opens a second one.
+A step another session opened and is still open (a person's new prompt starts a new session; the Go gateway names each
+session's branch agent/airframe-<app>-<step>-<8 hex>) is found by that name in any session, into the default branch
+(GitHubPRs.earlier_pr): the call waits for a person to merge or close it and never opens a second one. Whether a step is done
+is decided by content: its files already on the default branch make it a no-op, whichever session (or person) put them there.
 
 The plan is made against the app's real cicd.yaml: a call without baseCicd (an agent cannot read a repository) reads it from
 the app repository's default branch (read_base_cicd). A GP-SCOPE refusal of the Ground step (app-repo) is APPLY-BASE-STALE:
@@ -85,20 +86,26 @@ def branch_for(app: str, step: str) -> str:
 CICD_FILE = "cicd.yaml"
 
 
-def read_base_cicd(git: Any, reg: Any, app: str) -> str | None:
+def read_base_cicd(git: Any, reg: Any, app: str) -> tuple[str | None, str | None]:
     """The app's cicd.yaml as it is on its repository's default branch, for a call that was given no baseCicd (an agent cannot
     read a repository, so it never has one): the plan's cicd.yaml patches are then made against the real file, never against
     the scaffold's (a patch against the scaffold's would send deploy.environments without the Flight environments the real file
-    has, and a list replaces in a merge patch). None while the repository is not an onboarded app's yet (the broker refuses it)
-    or has no cicd.yaml: the planner assumes the scaffold's, and says so."""
-    if git is None or not hasattr(git, "read_file"):
-        return None
+    has, and a list replaces in a merge patch). (text, None), or (None, None) when the repository has no cicd.yaml (the planner
+    assumes the scaffold's, and says so), or (None, why) when it could not be read: refused (the repository is not an onboarded
+    app's yet), not a file, over 1 MiB or not text. That is said as an assumption too, never silently."""
+    if git is None or not hasattr(git, "read_default"):
+        return None, None
     try:
-        have = git.read_file(f"{reg.owner}/{app}", CICD_FILE, "main")
-    except Denied:
-        return None
-    text = have.get("content") if have.get("found", True) is not False else None
-    return text if isinstance(text, str) else None
+        have = git.read_default(f"{reg.owner}/{app}", CICD_FILE)
+    except Denied as e:
+        return None, f"refused: {e.rule}"
+    if have.get("found", True) is False:
+        return None, None
+    text = have.get("content")
+    if isinstance(text, str):
+        return text, None
+    note = have.get("note")
+    return None, note if isinstance(note, str) and note else "not a file"
 
 
 def _changeset(git: Any, airframe: Any, a: dict[str, Any]) -> tuple[Any, Any]:
@@ -106,12 +113,15 @@ def _changeset(git: Any, airframe: Any, a: dict[str, Any]) -> tuple[Any, Any]:
     cs, answer = airframe.changeset(a["spec"], a.get("baseCicd"))
     if cs is None or a.get("baseCicd") is not None:
         return cs, answer
-    text = read_base_cicd(git, airframe.registry, cs.app)
+    repo = f"{airframe.registry.owner}/{cs.app}"
+    text, why = read_base_cicd(git, airframe.registry, cs.app)
     if text is None:
+        if why:
+            cs.assumptions.append(f"{repo}'s cicd.yaml could not be read ({why}): the cicd.yaml patches assume the scaffold's")
         return cs, answer
     cs, answer = airframe.changeset(a["spec"], text)
     if cs is not None:
-        cs.assumptions.append(f"the cicd.yaml patches are made against {airframe.registry.owner}/{cs.app}'s cicd.yaml as it is on its default branch")
+        cs.assumptions.append(f"the cicd.yaml patches are made against {repo}'s cicd.yaml as it is on its default branch")
     return cs, answer
 
 
@@ -323,15 +333,13 @@ def apply(git: Any, glidepath: Any, airframe: Any, session: Any, meta: dict[str,
         except Denied:
             found = None                # the repo is not an onboarded app's yet (the broker's 403): nothing exists
         if found is None:
-            # Another session's pull request for this step (a person's new prompt starts a new session): merged, the step is
-            # done; open, it is the one a person merges, and no second one is opened. Its receipt is that session's, not this call's.
+            # Another session's open pull request for this step (a person's new prompt starts a new session): it is the one a
+            # person merges, and no second one is opened; its receipt is that session's, not this call's. Whether a step is done
+            # is decided by its files: a step whose change is on the default branch already is a no-op (below).
             try:
                 earlier = git.earlier_pr(repo, app, st.id, tenants=tenants)
             except Denied:
                 earlier = None
-            if earlier and earlier["state"] == "merged":
-                row.update(status="merged", pr=earlier["pr"], url=earlier["url"])
-                continue
             if earlier:
                 waiting = (f"PR #{earlier['pr']} for step {st.id} is open from an earlier session: a person merges or closes it, then "
                            "the next call goes on; apply never opens a second PR for a step")

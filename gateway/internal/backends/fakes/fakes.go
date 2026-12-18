@@ -345,7 +345,7 @@ func (g *GitHub) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 			}
 			if all || pr.Head == head {
 				out = append(out, map[string]any{"number": pr.Number, "html_url": fmt.Sprintf("https://github.example/%s/pull/%d", m, pr.Number),
-					"state": pr.State, "merged_at": pr.MergedAt, "head": map[string]any{"ref": pr.Head, "sha": pr.CommitSHA, "repo": map[string]any{"full_name": m}}})
+					"state": pr.State, "merged_at": pr.MergedAt, "head": map[string]any{"ref": pr.Head, "sha": pr.CommitSHA, "repo": map[string]any{"full_name": m}}, "base": map[string]any{"ref": pr.Base}})
 			}
 		}
 		reply(w, 200, out)

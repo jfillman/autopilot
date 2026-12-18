@@ -129,21 +129,32 @@ func (c *AirframeConfig) handlers(sc *scope, git *GitHub, gp *Glidepath) map[str
 }
 
 // readBaseCICD is read_base_cicd: the app's cicd.yaml as it is on its repository's default branch, for a call given no baseCicd (an
-// agent cannot read a repository, so it never has one). Not found while the repository is not an onboarded app's yet (the broker
-// refuses it) or has no cicd.yaml: the planner then assumes the scaffold's, and says so.
-func readBaseCICD(ctx context.Context, git *GitHub, appRepo string) (string, bool, error) {
+// agent cannot read a repository, so it never has one). ("", false, "") when the repository has no cicd.yaml (the planner assumes
+// the scaffold's, and says so); ("", false, why) when it could not be read: refused (the repository is not an onboarded app's yet),
+// not a file, over 1 MiB or not text. That is said as an assumption too, never silently.
+func readBaseCICD(ctx context.Context, git *GitHub, appRepo string) (string, bool, string, error) {
 	have, err := git.ReadFileIn(ctx, appRepo, cicdFile, false)
 	if err != nil {
-		if nothingExists(err) {
-			return "", false, nil
+		var den *core.Denied
+		if errors.As(err, &den) {
+			return "", false, "refused: " + den.Rule, nil
 		}
-		return "", false, err
+		return "", false, "", err
 	}
 	if f, ok := have["found"].(bool); ok && !f {
-		return "", false, nil
+		return "", false, "", nil
 	}
-	text, ok := have["content"].(string)
-	return text, ok, nil
+	if text, ok := have["content"].(string); ok {
+		return text, true, "", nil
+	}
+	if note, _ := have["note"].(string); note != "" {
+		return "", false, note, nil
+	}
+	return "", false, "not a file", nil
+}
+
+func unreadAssumption(owner, app, why string) string {
+	return owner + "/" + app + "'s cicd.yaml could not be read (" + why + "): the cicd.yaml patches assume the scaffold's"
 }
 
 func readAssumption(owner, app string) string {
@@ -196,16 +207,24 @@ func (c *AirframeConfig) airframeTools(h map[string]dispatch.Handler, sc *scope,
 			// definition may read that repository (repos.allow); otherwise the planner assumes the scaffold's, and says so.
 			if app, ok := specApp(a["spec"]); ok {
 				if canon, err := sc.repo(d, reg.Owner+"/"+app, false); err == nil {
-					if text, found, err := readBaseCICD(ctx, git, canon); err != nil {
+					text, found, why, err := readBaseCICD(ctx, git, canon)
+					if err != nil {
 						return nil, err
-					} else if found {
-						cs, answer := airframe.Changeset(spec, text, reg)
-						if cs == nil {
-							return plain(answer), nil
-						}
-						cs.Assumptions = append(cs.Assumptions, readAssumption(reg.Owner, cs.App))
-						return cs.AsMap(), nil
 					}
+					base := any(nil)
+					if found {
+						base = text
+					}
+					cs, answer := airframe.Changeset(spec, base, reg)
+					if cs == nil {
+						return plain(answer), nil
+					}
+					if found {
+						cs.Assumptions = append(cs.Assumptions, readAssumption(reg.Owner, cs.App))
+					} else if why != "" {
+						cs.Assumptions = append(cs.Assumptions, unreadAssumption(reg.Owner, cs.App, why))
+					}
+					return cs.AsMap(), nil
 				}
 			}
 		}
@@ -414,9 +433,12 @@ func (ap *applier) apply(ctx context.Context, d *definitions.Definition, f Sessi
 	if base == nil {
 		// The plan is made against the app's real cicd.yaml: one made against the scaffold's would send deploy.environments without
 		// the Flight environments the real file has (a list replaces in a merge patch).
-		text, found, err := readBaseCICD(ctx, ap.git, repos[ap.reg.Owner+"/"+app])
+		text, found, why, err := readBaseCICD(ctx, ap.git, repos[ap.reg.Owner+"/"+app])
 		if err != nil {
 			return nil, err
+		}
+		if why != "" {
+			cs.Assumptions = append(cs.Assumptions, unreadAssumption(ap.reg.Owner, app, why))
 		}
 		if found {
 			if cs, answer = airframe.Changeset(specIn, text, ap.reg); cs == nil {
@@ -473,18 +495,15 @@ func (ap *applier) apply(ctx context.Context, d *definitions.Definition, f Sessi
 			found = nil // the repo is not an onboarded app's yet (the broker's 403): nothing exists
 		}
 		if found == nil {
-			// Another session's pull request for this step (a person's new prompt starts a new session): merged, the step is done;
-			// open, it is the one a person merges, and no second one is opened. Its receipt is that session's, not this call's.
+			// Another session's open pull request for this step (a person's new prompt starts a new session): it is the one a person
+			// merges, and no second one is opened; its receipt is that session's, not this call's. Whether a step is done is decided by
+			// its files: a step whose change is on the default branch already is a no-op (below).
 			earlier, err := ap.git.EarlierPRIn(ctx, repo, app, st.ID, tenants)
 			if err != nil {
 				if !nothingExists(err) {
 					return nil, err
 				}
 				earlier = nil
-			}
-			if earlier != nil && earlier["state"] == "merged" {
-				row["status"], row["pr"], row["url"] = "merged", earlier["pr"], earlier["url"]
-				continue
 			}
 			if earlier != nil {
 				waiting = fmt.Sprintf("PR #%v for step %s is open from an earlier session: a person merges or closes it, then the next call goes on; apply never opens a second PR for a step",
