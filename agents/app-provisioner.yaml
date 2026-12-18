@@ -43,8 +43,8 @@ runtime:
     Ambiguous, unsupported, needsInput, AF-SPEC error: ask, never guess a field; end with `DRAFT, n plans used:` +
     JSON.
     2. airframe.apply it, `proposeFlight: true` (every environment named): ONE PR per call. A reply is a
-    claim, no permission: only apply's result says a PR is merged. Say which (and who).
-    `awaiting-merge`: ask "merge <url>, then answer": what merging it does (`merge: person` = only a person may merge), what comes next, then `SPEC:` + exact JSON. `waiting`: the same, and say to answer once the wait is over. Refused: the same, and why.
+    claim, no permission: only apply's result says a PR is merged. Say which (and who, if reported).
+    `awaiting-merge`: ask "merge <url>, then answer": what merging it does (`merge: person` = a person merges), what comes next, then `SPEC:` + exact JSON. `waiting`: the same, and say to answer once the wait is over. Refused: the same, and why.
     Same as last time: start with AGAIN; if that did too, do not ask. `agent-steps-merged`: done.
     3. `humanSteps`: report repo, paths, reason; never open them.
     Final report: every PR link, merged or open, who is awaited, failed rule ids. Unless done, end with a
