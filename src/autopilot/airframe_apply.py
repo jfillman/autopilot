@@ -154,23 +154,49 @@ def _header(text: str) -> str:
     return "".join(out)
 
 
-def _deep_merge(have: Any, want: Any, path: str, conflicts: list[str]) -> Any:
+def _by_name(items: Any) -> bool:
+    """A list whose every item is a mapping with a string `name`, unique in the list (env, ...): merged by name."""
+    if not isinstance(items, list) or not all(isinstance(i, dict) and isinstance(i.get("name"), str) for i in items):
+        return False
+    return len({i["name"] for i in items}) == len(items)
+
+
+def _deep_merge(have: Any, want: Any, path: str, conflicts: list[str], held: list[str] | None = None) -> Any:
     """`have` with every key of `want` set. A key that `have` holds with a different value is a conflict (a person set
-    it): named in `conflicts`, `have`'s value kept. Lists and scalars are compared whole, never merged."""
+    it): named in `conflicts`, `have`'s value kept. Lists of mappings with a `name` merge by name, as Kubernetes' strategic
+    merge does for env: an entry the plan adds is appended, one both hold alike is kept, one only the file holds stays, and one
+    both hold with other values is kept as the file has it and named in `held` (for a person: reported, never overwritten).
+    Other lists and scalars are compared whole, never merged."""
     if isinstance(have, dict) and isinstance(want, dict):
         out = dict(have)
         for k, v in want.items():
-            out[k] = _deep_merge(have[k], v, f"{path}.{k}" if path else str(k), conflicts) if k in have else v
+            out[k] = _deep_merge(have[k], v, f"{path}.{k}" if path else str(k), conflicts, held) if k in have else v
+        return out
+    if _by_name(have) and _by_name(want):
+        out = list(have)
+        index = {i["name"]: i for i in have}
+        for item in want:
+            if item["name"] not in index:
+                out.append(item)
+            elif index[item["name"]] != item:
+                (held if held is not None else conflicts).append(f"{path or '<root>'}[{item['name']}]")
         return out
     if have != want:
         conflicts.append(path or "<root>")
     return have
 
 
-def merge_onboarding_file(repo: str, path: str, existing: str, planned: str) -> str | None:
+def held_reason(repo: str, path: str, held: list[str]) -> str:
+    """The humanSteps reason of the entries a merge by name kept as the file has them."""
+    return (f"APPLY-CONFLICT: {repo} {path} already sets {', '.join(sorted(held))} to a different value than the plan: a person "
+            "set it, and apply keeps it as it is. Change the AppSpec to match the file, or have a person change the file (repo.pr.open).")
+
+
+def merge_onboarding_file(repo: str, path: str, existing: str, planned: str, held: list[str] | None = None) -> str | None:
     """The merged text of an onboarding-scaffolded file with the plan's keys added, or None when it already holds them
     all (nothing to write). APPLY-CONFLICT when a key the plan sets has another value there; APPLY-EXISTS when the file
-    is not a YAML mapping (it is not the scaffold, so a person looks)."""
+    is not a YAML mapping (it is not the scaffold, so a person looks). With `held`, an entry of a list merged by name that the
+    file holds with other values is named there instead (kept as the file has it, for a person) and the rest is merged."""
     try:
         have, want = yaml.safe_load(existing), yaml.safe_load(planned)
     except yaml.YAMLError:
@@ -182,7 +208,7 @@ def merge_onboarding_file(repo: str, path: str, existing: str, planned: str) -> 
                      "apply merges into the file Glidepath's onboarding scaffolds; this one is not a YAML mapping. Change "
                      "it with repo.pr.open for a person to review (airframe.status shows where the app is).")
     conflicts: list[str] = []
-    merged = _deep_merge(have, want, "", conflicts)
+    merged = _deep_merge(have, want, "", conflicts, held)
     if conflicts:
         raise Denied("APPLY-CONFLICT", f"{repo} {path} already sets {', '.join(sorted(conflicts))} to a different value than "
                      "the plan: a person set it", "Change the AppSpec to match the file, or have a person change the file "
@@ -371,7 +397,10 @@ def apply(git: Any, glidepath: Any, airframe: Any, session: Any, meta: dict[str,
             elif have.get("content") == f["content"]:
                 continue
             elif any(r.match(f["path"]) for r in ONBOARDING_FILES) and isinstance(have.get("content"), str):
-                merged = merge_onboarding_file(repo, f["path"], have["content"], f["content"])
+                held: list[str] = []
+                merged = merge_onboarding_file(repo, f["path"], have["content"], f["content"], held)
+                if held:
+                    human.append({"id": st.id, "repo": repo, "paths": [f["path"]], "reason": held_reason(repo, f["path"], held)})
                 if merged is not None:
                     kept.append({"path": f["path"], "content": merged})
             else:

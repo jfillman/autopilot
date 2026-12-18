@@ -696,6 +696,60 @@ def test_the_merge_helper_keeps_only_a_leading_header():
     assert out.startswith("# a\n\n# b\n") and yaml.safe_load(out) == {"envName": "dev", "env": [{"name": "A", "value": "b"}]}
 
 
+# -- env lists merge by name (I-126, the Hangar architect's ruling) -------------------------------------------------
+ENV_FILE = "# human-owned\nenvName: dev\nenv:\n  - name: URL\n    value: http://myendpoint.io\nrollout:\n  steps:\n    - setWeight: 100\n"
+
+
+def _merge(planned, held):
+    return airframe_apply.merge_onboarding_file("jfillman/atc", "glidepath/envs/dev.yaml", ENV_FILE, planned, held)
+
+
+def test_env_merge_by_name_appends_a_name_the_plan_adds():
+    held = []
+    out = _merge("env:\n- {name: APP_ENV, value: dev}\n- {name: LOG_LEVEL, value: debug}\n", held)
+    assert held == [] and [e["name"] for e in yaml.safe_load(out)["env"]] == ["URL", "APP_ENV", "LOG_LEVEL"], "atc: URL kept, two added"
+
+
+def test_env_merge_by_name_keeps_a_name_both_hold_alike():
+    held = []
+    assert _merge("env:\n- {value: 'http://myendpoint.io', name: URL}\n", held) is None and held == []
+
+
+def test_env_merge_by_name_holds_a_name_both_hold_otherwise_for_a_person():
+    for text in ("env:\n- {name: URL, value: http://other}\n", "env:\n- {name: URL, value: http://myendpoint.io, extra: x}\n", "env:\n- {name: URL}\n"):
+        held = []
+        out = _merge(text + "- {name: NEW, value: x}\n", held)
+        assert held == ["env[URL]"], text
+        assert yaml.safe_load(out)["env"] == [{"name": "URL", "value": "http://myendpoint.io"}, {"name": "NEW", "value": "x"}], "never overwritten"
+        with pytest.raises(Denied) as e:
+            _merge(text, None)
+        assert e.value.rule == "APPLY-CONFLICT", "a caller that does not report it still gets the conflict"
+
+
+def test_env_merge_by_name_never_removes_a_name_only_the_file_holds():
+    held = []
+    assert _merge("env: []\n", held) is None and held == []
+
+
+def test_other_lists_are_still_compared_whole():
+    for text in ("rollout:\n  steps:\n  - setWeight: 50\n", "env:\n- {name: A, value: x}\n- {name: A, value: y}\n", "env:\n- {value: x}\n", "env: [a]\n"):
+        held = []
+        with pytest.raises(Denied) as e:
+            _merge(text, held)
+        assert e.value.rule == "APPLY-CONFLICT" and held == [], text
+
+
+def test_apply_reports_a_held_env_entry_for_a_person_and_opens_the_rest(git, gp, hub):
+    _ready_app(git, gp, hub, **{"glidepath/envs/dev.yaml": "# scaffold\nenvName: dev\nenv:\n- {name: URL, value: 'http://set-by-a-person'}\n- {name: KEEP, value: k}\n"})
+    out = apply(git, gp)
+    assert out["state"] == "awaiting-merge" and out["step"] == "app-repo"
+    held = [h for h in out["humanSteps"] if h["id"] == "app-repo"]
+    assert held == [{"id": "app-repo", "repo": APP, "paths": ["glidepath/envs/dev.yaml"], "reason": held[0]["reason"]}]
+    assert held[0]["reason"].startswith("APPLY-CONFLICT: ") and "env[URL]" in held[0]["reason"]
+    doc = yaml.safe_load(hub.pr_files(APP, out["pr"])["glidepath/envs/dev.yaml"])
+    assert doc["env"] == [{"name": "URL", "value": "http://set-by-a-person"}, {"name": "KEEP", "value": "k"}]
+
+
 # -- the repos-ready wait covers the onboarding resync PR ---------------------------------------------------------
 def test_apply_waits_while_the_onboarding_resync_pr_is_open(git, gp, hub):
     _ready_app(git, gp, hub)

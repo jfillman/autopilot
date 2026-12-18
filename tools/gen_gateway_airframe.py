@@ -608,6 +608,14 @@ def apply_cases():
     apply_case("the app's environment file sets a value another way", base_world(extra={**tenants_merged(), **{
         f"GET /repos/{APP_REPO}/contents/glidepath/envs/dev.yaml?ref=main": jsr(200, {"type": "file", "encoding": "base64", "size": 30, "sha": "f",
             "content": W.b64("envName: dev\nrollout:\n  strategy: bluegreen\n")})}}))
+    # 14b. env lists merge by name (I-126): a name the plan adds is appended, a name only the file holds stays, a name both hold
+    # with other values is kept as the file has it and reported in humanSteps
+    env_file = "# scaffold\nenvName: dev\nenv:\n- {name: KEEP, value: k}\n"
+    apply_case("an env list merges by name: the plan's entry is appended, the file's stays", base_world(extra={**tenants_merged(),
+               **file_route(APP_REPO, "glidepath/envs/dev.yaml", env_file)}))
+    env_held = "# scaffold\nenvName: dev\nenv:\n- {name: URL, value: 'http://set-by-a-person'}\n- {name: KEEP, value: k}\n"
+    apply_case("an env entry a person set another way is kept and reported for a person", base_world(extra={**tenants_merged(),
+               **file_route(APP_REPO, "glidepath/envs/dev.yaml", env_held)}))
     # 15. GitHub fails
     apply_case("the pulls list fails", base_world(extra={f"GET /repos/{T_REPO}/pulls?head=o%3A{STEP_BRANCH['tenants'][0].replace('/', '%2F')}&state=all&per_page=5": jsr(500, {"message": "oops"}),
                                                            f"GET /repos/{T_REPO}/pulls?head=o%3A{STEP_BRANCH['tenants'][1].replace('/', '%2F')}&state=all&per_page=5": jsr(500, {"message": "oops"})}))

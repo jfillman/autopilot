@@ -602,9 +602,13 @@ func (ap *applier) apply(ctx context.Context, d *definitions.Definition, f Sessi
 			case isStr && sameFile(existing, pf):
 				continue
 			case isStr && matchesAny(onboardingFiles, pf.path):
-				merged, err := mergeOnboardingFile(repo, pf.path, existing, pf)
+				held := []string{}
+				merged, err := mergeOnboardingFile(repo, pf.path, existing, pf, &held)
 				if err != nil {
 					return nil, err
+				}
+				if len(held) > 0 {
+					human = append(human, map[string]any{"id": st.ID, "repo": repo, "paths": []any{pf.path}, "reason": heldReason(repo, pf.path, held)})
 				}
 				if merged != "" {
 					kept = append(kept, File{Path: pf.path, Content: merged})
@@ -871,7 +875,10 @@ func header(text string) string {
 // mergeOnboardingFile is merge_onboarding_file: the merged text of an onboarding-scaffolded file with the plan's keys added, or
 // "" when it already holds them all. APPLY-CONFLICT when a key the plan sets has another value there; APPLY-EXISTS when the file
 // is not a YAML mapping the strict reader accepts (it is not the scaffold, so a person looks).
-func mergeOnboardingFile(repo, path, existing string, pf planFile) (string, error) {
+//
+// With held, an entry of a list merged by name that the file holds with other values is named there instead (kept as the file has
+// it, for a person) and the rest is merged.
+func mergeOnboardingFile(repo, path, existing string, pf planFile, held *[]string) (string, error) {
 	notScaffold := &core.Denied{Rule: "APPLY-EXISTS", Message: repo + " already has " + path + " with other content",
 		Hint: "apply merges into the file Glidepath's onboarding scaffolds; this one is not a YAML mapping. Change it with repo.pr.open for a person to review (airframe.status shows where the app is)."}
 	var have *definitions.OMap
@@ -889,7 +896,7 @@ func mergeOnboardingFile(repo, path, existing string, pf planFile) (string, erro
 		return "", notScaffold
 	}
 	var conflicts []string
-	merged := deepMerge(have, want, "", &conflicts).(*definitions.OMap)
+	merged := deepMerge(have, want, "", &conflicts, held).(*definitions.OMap)
 	if len(conflicts) > 0 {
 		sortStrings(conflicts)
 		return "", &core.Denied{Rule: "APPLY-CONFLICT", Message: repo + " " + path + " already sets " + strings.Join(conflicts, ", ") + " to a different value than the plan: a person set it",
@@ -901,9 +908,41 @@ func mergeOnboardingFile(repo, path, existing string, pf planFile) (string, erro
 	return header(existing) + airframe.DumpYAML(merged), nil
 }
 
+// heldReason is held_reason: the humanSteps reason of the entries a merge by name kept as the file has them.
+func heldReason(repo, path string, held []string) string {
+	h := append([]string{}, held...)
+	sortStrings(h)
+	return "APPLY-CONFLICT: " + repo + " " + path + " already sets " + strings.Join(h, ", ") + " to a different value than the plan: a person " +
+		"set it, and apply keeps it as it is. Change the AppSpec to match the file, or have a person change the file (repo.pr.open)."
+}
+
+// byName is _by_name: a list whose every item is a mapping with a string `name`, unique in the list (env, ...): merged by name.
+func byName(v any) ([]any, bool) {
+	l, ok := v.([]any)
+	if !ok {
+		return nil, false
+	}
+	seen := map[string]bool{}
+	for _, it := range l {
+		m, ok := it.(*definitions.OMap)
+		if !ok {
+			return nil, false
+		}
+		n, ok := m.M["name"].(string)
+		if !ok || seen[n] {
+			return nil, false
+		}
+		seen[n] = true
+	}
+	return l, true
+}
+
 // deepMerge is _deep_merge: `have` with every key of `want` set. A key `have` holds with a different value is a conflict (a
-// person set it), `have`'s value kept. Lists and scalars are compared whole, never merged.
-func deepMerge(have, want any, path string, conflicts *[]string) any {
+// person set it), `have`'s value kept. Lists of mappings with a `name` merge by name, as Kubernetes' strategic merge does for env:
+// an entry the plan adds is appended, one both hold alike is kept, one only the file holds stays, and one both hold with other
+// values is kept as the file has it and named in held (for a person: reported, never overwritten; a conflict when held is nil).
+// Other lists and scalars are compared whole, never merged.
+func deepMerge(have, want any, path string, conflicts *[]string, held *[]string) any {
 	hm, hok := have.(*definitions.OMap)
 	wm, wok := want.(*definitions.OMap)
 	if hok && wok {
@@ -917,12 +956,40 @@ func deepMerge(have, want any, path string, conflicts *[]string) any {
 				p = path + "." + k
 			}
 			if hv, has := hm.M[k]; has {
-				out.Set(k, deepMerge(hv, wm.M[k], p, conflicts))
+				out.Set(k, deepMerge(hv, wm.M[k], p, conflicts, held))
 			} else {
 				out.Set(k, wm.M[k])
 			}
 		}
 		return out
+	}
+	if hl, ok := byName(have); ok {
+		if wl, ok := byName(want); ok {
+			out := append([]any{}, hl...)
+			index := map[string]any{}
+			for _, it := range hl {
+				index[it.(*definitions.OMap).M["name"].(string)] = it
+			}
+			p := path
+			if p == "" {
+				p = "<root>"
+			}
+			for _, it := range wl {
+				n := it.(*definitions.OMap).M["name"].(string)
+				hv, has := index[n]
+				switch {
+				case !has:
+					out = append(out, it)
+				case !airframe.PyEq(definitions.Plain(hv), definitions.Plain(it)):
+					if held != nil {
+						*held = append(*held, p+"["+n+"]")
+					} else {
+						*conflicts = append(*conflicts, p+"["+n+"]")
+					}
+				}
+			}
+			return out
+		}
 	}
 	if !airframe.PyEq(definitions.Plain(have), definitions.Plain(want)) {
 		if path == "" {
