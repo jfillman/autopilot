@@ -93,7 +93,7 @@ def _seg_wrap(cls):
         def pr_paths(self, repo, number, *, tenants=False):
             return self._seg("pr_paths", {"repo": repo, "n": number, "tenants": tenants}, lambda: super(Rec, self).pr_paths(repo, number, tenants=tenants))
 
-        def repo_ready(self, repo, base="main", *, tenants=False):
+        def repo_ready(self, repo, base=None, *, tenants=False):
             return self._seg("repo_ready", {"repo": repo, "tenants": tenants}, lambda: super(Rec, self).repo_ready(repo, base, tenants=tenants))
 
         def onboarding_prs(self, repo, *, tenants=False):
@@ -102,10 +102,10 @@ def _seg_wrap(cls):
         def read_file(self, repo, path, ref="main", *, tenants=False):
             return self._seg("read_file", {"repo": repo, "path": path, "ref": ref, "tenants": tenants}, lambda: super(Rec, self).read_file(repo, path, ref, tenants=tenants))
 
-        def base_sha(self, repo, base="main", *, tenants=False):
+        def base_sha(self, repo, base=None, *, tenants=False):
             return self._seg("base_sha", {"repo": repo, "tenants": tenants}, lambda: super(Rec, self).base_sha(repo, base, tenants=tenants))
 
-        def ensure_pr(self, repo, branch, title, files, base="main", meta=None, body=None, *, tenants=False, base_sha=None, deny_paths=None):
+        def ensure_pr(self, repo, branch, title, files, base=None, meta=None, body=None, *, tenants=False, base_sha=None, deny_paths=None):
             return self._seg("ensure_pr", {"repo": repo, "branch": branch, "files": files, "tenants": tenants},
                              lambda: super(Rec, self).ensure_pr(repo, branch, title, files, base, meta=meta, body=body, tenants=tenants, base_sha=base_sha, deny_paths=deny_paths))
 
@@ -153,21 +153,19 @@ def go_seg(seg, py, branch_names, files_of=None):
             out.append(GET(f"/repos/{repo}/git/commits/{res['commit']}"))
         return out
     if m == "repo_ready":
-        if len(py) == 1:
-            return py
-        return [py[0], GET(f"/repos/{repo}"), py[1]]
+        return py    # Python reads the default branch too
     if m in ("read_file", "ensure_pr") and len(py) == 1:
         return py    # the broker refused: nothing more is asked
     if m == "read_file" and a.get("ref", "main") != "main":
         return py    # a ref the caller pinned: Go asks for no default branch
     if m == "base_sha":
-        return py if len(py) == 1 else [py[0], GET(f"/repos/{repo}"), *py[1:]]
+        return py    # Python reads the default branch too
     if m == "read_file":
         return [py[0], GET(f"/repos/{repo}"), *py[1:]]
     if m == "ensure_pr":
         files = a["files"]
-        out = [py[0], GET(f"/repos/{repo}")]
-        for r in py[1:]:
+        out = list(py[:2])      # the token, then the default branch Python reads too
+        for r in py[2:]:
             if r["method"] == "POST" and r["target"].endswith("/git/trees"):
                 out += W.base_reads(repo, files)
             out.append(rename(r, branch_names))

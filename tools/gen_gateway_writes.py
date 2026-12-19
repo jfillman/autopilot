@@ -321,8 +321,7 @@ def go_requests_direct(method, args, py, routes, result):
     out = py[:brk + 1]
     if brk == len(py) - 1:
         return out if out != py else None
-    out.append(gh_get(f"/repos/{repo}"))
-    rest = py[brk + 1:]
+    rest = py[brk + 1:]      # starts with the default branch's read: Python makes it too (base None)
     head_key = next((r["target"] for r in rest if "/pulls?head=" in r["target"]), None)
     listed = routes.get(f"GET {head_key}", {}).get("body") if head_key else None
     prs = [x for x in (listed if isinstance(listed, list) else []) if isinstance(x, dict) and (x.get("head") or {}).get("ref") == br]
@@ -922,7 +921,7 @@ def direct_cases():
                             contents: jsr(200, {"encoding": "base64", "content": b64("print('fixed')\n")})}))
     CASES[-1]["go"] = {"denied": {"rule": "APPLY-BRANCH-FOREIGN", "message": f"branch {br} was not made by this session",
                                   "hint": "A person looks at the branch; the tool never builds on, pushes to or deletes a branch it did not make."},
-                       "requests": [CASES[-1]["requests"][0], gh_get(f"/repos/{R}")] + CASES[-1]["requests"][1:3] + [{"method": "GET", "target": f"/repos/{R}/git/commits/{C1}", "headers": {
+                       "requests": CASES[-1]["requests"][0:4] + [{"method": "GET", "target": f"/repos/{R}/git/commits/{C1}", "headers": {
                            "accept": "application/vnd.github+json", "authorization": "Bearer " + GH_TOKEN, "x-github-api-version": "2022-11-28"}, "body": None}]}
     CASES[-1]["why"] = "Go resumes only a branch whose head commit carries this session's trailer; Python takes any branch whose files match"
     run_direct("ensure: a branch whose file differs", "ensure_pr", args,

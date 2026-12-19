@@ -5,6 +5,9 @@ built), `runtime-v*` and `runtime-<name>-v*`; this file says what each gateway t
 
 ## Unreleased
 
+### Fixed (#150: the Python `airframe.apply` and `airframe.configure` use the repository's default branch)
+- The per-file no-op read, the step PR's base, `configure`'s base commit and PR base, and `repo_ready` read the repository's default branch (as the Go gateway does) instead of a literal `main`; a repository whose default branch is not `main` is planned, checked and opened against one branch.
+
 ### Fixed (I-126: `airframe.apply` resumes from any session and plans against the app's real cicd.yaml)
 - Without `baseCicd`, `airframe.apply` and `airframe.plan` read `cicd.yaml` from the app repository's default branch and plan against it. An agent cannot read a repository, so it never had a `baseCicd`, and the plan assumed the scaffold's file: the Ground step's patch then dropped the Flight environments of a real `cicd.yaml` and glidepath-api refused it with GP-SCOPE.
 - A step is done when its files are already on the default branch (the no-op path), whichever session or person put them there, so a person's new prompt resumes where earlier sessions left off; a merged pull request of the step's branch never decides it (one merged into another branch, or an old one, says nothing of the default branch). An open pull request from any session's branch `agent/airframe-<app>-<step>[-<8 hex>]` into the default branch makes the call `waiting`; no second pull request is opened (only the first 100 open pull requests are read).

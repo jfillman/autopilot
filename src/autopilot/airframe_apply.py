@@ -395,7 +395,7 @@ def apply(git: Any, glidepath: Any, airframe: Any, session: Any, meta: dict[str,
             continue
         kept = []
         for f in files:
-            have = {"found": False} if f["path"] == "cicd.yaml" else git.read_file(repo, f["path"], "main", tenants=tenants)
+            have = {"found": False} if f["path"] == "cicd.yaml" else git.read_default(repo, f["path"], tenants=tenants)
             if have.get("found", True) is False:
                 if f.get("mustExist"):
                     waiting = (f"{repo} does not have {f['path']} yet: the environment's values file is created when its tenants "
@@ -424,7 +424,7 @@ def apply(git: Any, glidepath: Any, airframe: Any, session: Any, meta: dict[str,
             continue
         # A Flight-half PR is marked for a person to merge: the trailer rides in the commit, the receipt in the result.
         person = flight or bool(verdict and verdict.get("needsPerson"))
-        pr = git.ensure_pr(repo, branch, st.title, files, "main", meta={**meta, "merge": MERGE_PERSON} if person else meta,
+        pr = git.ensure_pr(repo, branch, st.title, files, meta={**meta, "merge": MERGE_PERSON} if person else meta,
                            body=_body(st, cs, verdict, person), tenants=tenants, deny_paths=deny_paths)
         row.update(status="awaiting-merge" if person else "open", pr=pr["pr"], url=pr["url"])
         if person:
@@ -577,7 +577,7 @@ def _flight_hint(repo: str, env: str) -> str:
             f"gitops-{app}/<cluster>/{env}/values.yaml, which only a person merges: ask one (human.request), or have them change it.")
 
 
-def _find_env_file(git: Any, repo: str, env: str, ref: str = "main") -> tuple[str, str]:
+def _find_env_file(git: Any, repo: str, env: str, ref: str) -> tuple[str, str]:
     """(path, text) of the glidepath/envs file whose `envName` is `env`. The file name is only a path: every .yaml/.yml file of
     the directory is read (the conventional <env>.yaml first) and the one that says `envName: <env>` is the file."""
     listing = git.read_file(repo, airframe_plan.ENVS_DIR, ref)
@@ -719,7 +719,7 @@ def configure(git: Any, airframe: Any, session: Any, meta: dict[str, str], a: di
     check_deny_paths([{"path": path}], deny_paths)      # the check ensure_pr makes again of every file it writes
     new_text = _header(text) + yaml.safe_dump(merged, sort_keys=False)
     title = f"{app} {env}: set {', '.join(list(values)[:4])}"
-    pr = git.ensure_pr(repo, branch, title, [{"path": path, "content": new_text}], "main",
+    pr = git.ensure_pr(repo, branch, title, [{"path": path, "content": new_text}],
                        meta={**meta, "merge": MERGE_PERSON} if person else meta,
                        body=configure_body(app, env, path, values, sorted(replaced), person, bool(_chart_errors(have))),
                        base_sha=sha, deny_paths=deny_paths)
