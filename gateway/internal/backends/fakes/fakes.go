@@ -337,14 +337,15 @@ func (g *GitHub) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 		m := reRepoPulls(p)
 		head := strings.TrimPrefix(r.URL.Query().Get("head"), strings.SplitN(m, "/", 2)[0]+":")
 		all := r.URL.Query().Get("head") == ""
+		state := r.URL.Query().Get("state")
 		out := []any{}
 		for _, pr := range g.PRs[m] {
-			if all && pr.State != "open" {
+			if all && pr.State != state {
 				continue
 			}
 			if all || pr.Head == head {
 				out = append(out, map[string]any{"number": pr.Number, "html_url": fmt.Sprintf("https://github.example/%s/pull/%d", m, pr.Number),
-					"state": pr.State, "merged_at": pr.MergedAt, "head": map[string]any{"ref": pr.Head, "sha": pr.CommitSHA}})
+					"state": pr.State, "merged_at": pr.MergedAt, "head": map[string]any{"ref": pr.Head, "sha": pr.CommitSHA, "repo": map[string]any{"full_name": m}}, "base": map[string]any{"ref": pr.Base}})
 			}
 		}
 		reply(w, 200, out)

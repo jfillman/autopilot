@@ -128,6 +128,39 @@ func (c *AirframeConfig) handlers(sc *scope, git *GitHub, gp *Glidepath) map[str
 	return h
 }
 
+// readBaseCICD is read_base_cicd: the app's cicd.yaml as it is on its repository's default branch, for a call given no baseCicd (an
+// agent cannot read a repository, so it never has one). ("", false, "") when the repository has no cicd.yaml (the planner assumes
+// the scaffold's, and says so); ("", false, why) when it could not be read: refused (the repository is not an onboarded app's yet),
+// not a file, over 1 MiB or not text. That is said as an assumption too, never silently.
+func readBaseCICD(ctx context.Context, git *GitHub, appRepo string) (string, bool, string, error) {
+	have, err := git.ReadFileIn(ctx, appRepo, cicdFile, false)
+	if err != nil {
+		var den *core.Denied
+		if errors.As(err, &den) {
+			return "", false, "refused: " + den.Rule, nil
+		}
+		return "", false, "", err
+	}
+	if f, ok := have["found"].(bool); ok && !f {
+		return "", false, "", nil
+	}
+	if text, ok := have["content"].(string); ok {
+		return text, true, "", nil
+	}
+	if note, _ := have["note"].(string); note != "" {
+		return "", false, note, nil
+	}
+	return "", false, "not a file", nil
+}
+
+func unreadAssumption(owner, app, why string) string {
+	return owner + "/" + app + "'s cicd.yaml could not be read (" + why + "): the cicd.yaml patches assume the scaffold's"
+}
+
+func readAssumption(owner, app string) string {
+	return "the cicd.yaml patches are made against " + owner + "/" + app + "'s cicd.yaml as it is on its default branch"
+}
+
 func (c *AirframeConfig) airframeTools(h map[string]dispatch.Handler, sc *scope, git *GitHub, gp *Glidepath) {
 	reg := c.Registry
 	h["airframe.capabilities"] = func(ctx context.Context, s *session.Session, a map[string]any) (any, error) {
@@ -168,6 +201,32 @@ func (c *AirframeConfig) airframeTools(h map[string]dispatch.Handler, sc *scope,
 		spec, base, err := specArgs(a)
 		if err != nil {
 			return nil, err
+		}
+		if base == nil && git != nil {
+			// Without baseCicd the plan is made against the app's cicd.yaml as its repository has it, read as the agents' App, when the
+			// definition may read that repository (repos.allow); otherwise the planner assumes the scaffold's, and says so.
+			if app, ok := specApp(a["spec"]); ok {
+				if canon, err := sc.repo(d, reg.Owner+"/"+app, false); err == nil {
+					text, found, why, err := readBaseCICD(ctx, git, canon)
+					if err != nil {
+						return nil, err
+					}
+					base := any(nil)
+					if found {
+						base = text
+					}
+					cs, answer := airframe.Changeset(spec, base, reg)
+					if cs == nil {
+						return plain(answer), nil
+					}
+					if found {
+						cs.Assumptions = append(cs.Assumptions, readAssumption(reg.Owner, cs.App))
+					} else if why != "" {
+						cs.Assumptions = append(cs.Assumptions, unreadAssumption(reg.Owner, cs.App, why))
+					}
+					return cs.AsMap(), nil
+				}
+			}
 		}
 		return airframe.PlanAnswer(spec, base, reg), nil
 	}
@@ -273,6 +332,7 @@ func specArgs(a map[string]any) (spec, base any, err error) {
 
 const (
 	stepTenants    = "tenants"
+	cicdFile       = "cicd.yaml"
 	stepAppRepo    = "app-repo"
 	mergePersonVal = "person"
 )
@@ -370,6 +430,23 @@ func (ap *applier) apply(ctx context.Context, d *definitions.Definition, f Sessi
 		repos[r] = canon
 	}
 	ap.repos, ap.def = repos, d
+	if base == nil {
+		// The plan is made against the app's real cicd.yaml: one made against the scaffold's would send deploy.environments without
+		// the Flight environments the real file has (a list replaces in a merge patch).
+		text, found, why, err := readBaseCICD(ctx, ap.git, repos[ap.reg.Owner+"/"+app])
+		if err != nil {
+			return nil, err
+		}
+		if why != "" {
+			cs.Assumptions = append(cs.Assumptions, unreadAssumption(ap.reg.Owner, app, why))
+		}
+		if found {
+			if cs, answer = airframe.Changeset(specIn, text, ap.reg); cs == nil {
+				return plain(answer), nil
+			}
+			cs.Assumptions = append(cs.Assumptions, readAssumption(ap.reg.Owner, cs.App))
+		}
+	}
 	steps := []any{}
 	var current map[string]any
 	waiting := ""
@@ -416,6 +493,25 @@ func (ap *applier) apply(ctx context.Context, d *definitions.Definition, f Sessi
 				return nil, err
 			}
 			found = nil // the repo is not an onboarded app's yet (the broker's 403): nothing exists
+		}
+		if found == nil {
+			// Another session's open pull request for this step (a person's new prompt starts a new session): it is the one a person
+			// merges, and no second one is opened; its receipt is that session's, not this call's. Whether a step is done is decided by
+			// its files: a step whose change is on the default branch already is a no-op (below).
+			earlier, err := ap.git.EarlierPRIn(ctx, repo, app, st.ID, tenants)
+			if err != nil {
+				if !nothingExists(err) {
+					return nil, err
+				}
+				earlier = nil
+			}
+			if earlier != nil {
+				waiting = fmt.Sprintf("PR #%v for step %s is open from an earlier session: a person merges or closes it, then the next call goes on; apply never opens a second PR for a step",
+					earlier["pr"], st.ID)
+				haveWaiting = true
+				row["status"], row["pr"], row["url"], row["reason"] = "waiting", earlier["pr"], earlier["url"], waiting
+				continue
+			}
 		}
 		if found != nil && found["state"] == "merged" {
 			row["status"], row["pr"], row["url"] = "merged", found["pr"], found["url"]
@@ -483,7 +579,7 @@ func (ap *applier) apply(ctx context.Context, d *definitions.Definition, f Sessi
 				continue
 			}
 		}
-		files, verdict, why, err := ap.cicdFiles(ctx, f, app, st)
+		files, verdict, why, err := ap.cicdFiles(ctx, f, app, repo, st)
 		if err != nil {
 			var den *core.Denied
 			if !(errors.As(err, &den) && flight && humanRefusals[den.Rule]) {
@@ -525,9 +621,13 @@ func (ap *applier) apply(ctx context.Context, d *definitions.Definition, f Sessi
 			case isStr && sameFile(existing, pf):
 				continue
 			case isStr && matchesAny(onboardingFiles, pf.path):
-				merged, err := mergeOnboardingFile(repo, pf.path, existing, pf)
+				held := []string{}
+				merged, err := mergeOnboardingFile(repo, pf.path, existing, pf, &held)
 				if err != nil {
 					return nil, err
+				}
+				if len(held) > 0 {
+					human = append(human, map[string]any{"id": st.ID, "repo": repo, "paths": []any{pf.path}, "reason": heldReason(repo, pf.path, held)})
 				}
 				if merged != "" {
 					kept = append(kept, File{Path: pf.path, Content: merged})
@@ -657,7 +757,7 @@ func textOf(v any) string {
 // cicdFiles is _cicd_files: the step's files, with cicd.yaml as glidepath-api resolves the plan's merge patch against the
 // app's real file under the agent rules (the cicd.yaml glidepath.cicd.propose would write). (files, verdict, "", nil), or
 // (nil, nil, why, nil) while glidepath-api does not know the app yet (not onboarded: a wait, not an error).
-func (ap *applier) cicdFiles(ctx context.Context, f SessionFacts, app string, st *airframe.Step) ([]planFile, map[string]any, string, error) {
+func (ap *applier) cicdFiles(ctx context.Context, f SessionFacts, app, repo string, st *airframe.Step) ([]planFile, map[string]any, string, error) {
 	var files []planFile
 	var verdict map[string]any
 	for _, fc := range st.Files {
@@ -683,6 +783,9 @@ func (ap *applier) cicdFiles(ctx context.Context, f SessionFacts, app string, st
 				return nil, nil, "", &core.Denied{Rule: or(text(em, "rule"), "GP-API-400"), Message: or(text(em, "message"), "glidepath-api refused the cicd.yaml change"), Hint: text(em, "hint")}
 			}
 			if first, msgs := firstError(vm); first != nil {
+				if err := staleBase(vm, st.ID, repo); err != nil {
+					return nil, nil, "", err
+				}
 				return nil, nil, "", &core.Denied{Rule: or(ruleOf(first), "GP-SCOPE-001"), Message: "cicd.yaml: " + strings.Join(msgs, "; "),
 					Hint: or(text(first, "hint"), "Fix the AppSpec; a field an agent may not change needs a person.")}
 			}
@@ -703,6 +806,59 @@ func (ap *applier) cicdFiles(ctx context.Context, f SessionFacts, app string, st
 		}
 	}
 	return files, verdict, "", nil
+}
+
+// staleBase is stale_base: a GP-SCOPE refusal of a removal in a step that is not the Flight half (app-repo only adds Ground
+// environments) is APPLY-BASE-STALE, naming what the patch would remove: the plan was made against a cicd.yaml that is not the one
+// on the default branch (a merge patch's list replaces the file's, so what the stale base lacked is removed). nil otherwise.
+func staleBase(verdict map[string]any, step, repo string) error {
+	if flightHalf[step] != "" {
+		return nil
+	}
+	rules := map[string]bool{}
+	removed := map[string]bool{}
+	for _, x := range anyList(verdict["problems"]) {
+		p := obj(x)
+		r, _ := p["rule"].(string)
+		if p["severity"] != "error" || !humanRefusals[r] {
+			continue
+		}
+		rules[r] = true
+		if msg, _ := p["message"].(string); r == "GP-SCOPE-003" && strings.Contains(msg, "removed") {
+			if ptr, ok := p["pointer"].(string); ok {
+				removed[clipRunes(ptr, 100)] = true
+			}
+		}
+	}
+	if len(rules) == 0 {
+		return nil
+	}
+	for _, x := range anyList(verdict["changes"]) {
+		c := obj(x)
+		if ptr, ok := c["pointer"].(string); ok && c["change"] == "removed" {
+			removed[clipRunes(ptr, 100)] = true
+		}
+	}
+	if len(removed) == 0 {
+		return nil
+	}
+	fields := sortedKeys(removed)
+	shown := strings.Join(fields[:min(8, len(fields))], ", ")
+	if len(fields) > 8 {
+		shown += fmt.Sprintf(" and %d more", len(fields)-8)
+	}
+	return &core.Denied{Rule: "APPLY-BASE-STALE", Message: "step " + step + ": the plan was made against an outdated cicd.yaml (the base is stale), not the one on " +
+		repo + "'s default branch: its patch would remove " + shown + " (" + strings.Join(sortedKeys(rules), ", ") + ": fields only a person may change)",
+		Hint: "Call again without baseCicd: the tool reads cicd.yaml from the default branch and plans against it."}
+}
+
+func sortedKeys(m map[string]bool) []string {
+	out := make([]string, 0, len(m))
+	for k := range m {
+		out = append(out, k)
+	}
+	sortStrings(out)
+	return out
 }
 
 // sameFile is whether the file in the repository is the one the plan writes: the same text, or the same YAML (a file written by
@@ -738,7 +894,10 @@ func header(text string) string {
 // mergeOnboardingFile is merge_onboarding_file: the merged text of an onboarding-scaffolded file with the plan's keys added, or
 // "" when it already holds them all. APPLY-CONFLICT when a key the plan sets has another value there; APPLY-EXISTS when the file
 // is not a YAML mapping the strict reader accepts (it is not the scaffold, so a person looks).
-func mergeOnboardingFile(repo, path, existing string, pf planFile) (string, error) {
+//
+// With held, an entry of a list merged by name that the file holds with other values is named there instead (kept as the file has
+// it, for a person) and the rest is merged.
+func mergeOnboardingFile(repo, path, existing string, pf planFile, held *[]string) (string, error) {
 	notScaffold := &core.Denied{Rule: "APPLY-EXISTS", Message: repo + " already has " + path + " with other content",
 		Hint: "apply merges into the file Glidepath's onboarding scaffolds; this one is not a YAML mapping. Change it with repo.pr.open for a person to review (airframe.status shows where the app is)."}
 	var have *definitions.OMap
@@ -756,7 +915,7 @@ func mergeOnboardingFile(repo, path, existing string, pf planFile) (string, erro
 		return "", notScaffold
 	}
 	var conflicts []string
-	merged := deepMerge(have, want, "", &conflicts).(*definitions.OMap)
+	merged := deepMerge(have, want, "", &conflicts, held).(*definitions.OMap)
 	if len(conflicts) > 0 {
 		sortStrings(conflicts)
 		return "", &core.Denied{Rule: "APPLY-CONFLICT", Message: repo + " " + path + " already sets " + strings.Join(conflicts, ", ") + " to a different value than the plan: a person set it",
@@ -768,9 +927,41 @@ func mergeOnboardingFile(repo, path, existing string, pf planFile) (string, erro
 	return header(existing) + airframe.DumpYAML(merged), nil
 }
 
+// heldReason is held_reason: the humanSteps reason of the entries a merge by name kept as the file has them.
+func heldReason(repo, path string, held []string) string {
+	h := append([]string{}, held...)
+	sortStrings(h)
+	return "APPLY-CONFLICT: " + repo + " " + path + " already sets " + strings.Join(h, ", ") + " to a different value than the plan: a person " +
+		"set it, and apply keeps it as it is. Change the AppSpec to match the file, or have a person change the file (repo.pr.open)."
+}
+
+// byName is _by_name: a list whose every item is a mapping with a string `name`, unique in the list (env, ...): merged by name.
+func byName(v any) ([]any, bool) {
+	l, ok := v.([]any)
+	if !ok {
+		return nil, false
+	}
+	seen := map[string]bool{}
+	for _, it := range l {
+		m, ok := it.(*definitions.OMap)
+		if !ok {
+			return nil, false
+		}
+		n, ok := m.M["name"].(string)
+		if !ok || seen[n] {
+			return nil, false
+		}
+		seen[n] = true
+	}
+	return l, true
+}
+
 // deepMerge is _deep_merge: `have` with every key of `want` set. A key `have` holds with a different value is a conflict (a
-// person set it), `have`'s value kept. Lists and scalars are compared whole, never merged.
-func deepMerge(have, want any, path string, conflicts *[]string) any {
+// person set it), `have`'s value kept. Lists of mappings with a `name` merge by name, as Kubernetes' strategic merge does for env:
+// an entry the plan adds is appended, one both hold alike is kept, one only the file holds stays, and one both hold with other
+// values is kept as the file has it and named in held (for a person: reported, never overwritten; a conflict when held is nil).
+// Other lists and scalars are compared whole, never merged.
+func deepMerge(have, want any, path string, conflicts *[]string, held *[]string) any {
 	hm, hok := have.(*definitions.OMap)
 	wm, wok := want.(*definitions.OMap)
 	if hok && wok {
@@ -784,12 +975,40 @@ func deepMerge(have, want any, path string, conflicts *[]string) any {
 				p = path + "." + k
 			}
 			if hv, has := hm.M[k]; has {
-				out.Set(k, deepMerge(hv, wm.M[k], p, conflicts))
+				out.Set(k, deepMerge(hv, wm.M[k], p, conflicts, held))
 			} else {
 				out.Set(k, wm.M[k])
 			}
 		}
 		return out
+	}
+	if hl, ok := byName(have); ok {
+		if wl, ok := byName(want); ok {
+			out := append([]any{}, hl...)
+			index := map[string]any{}
+			for _, it := range hl {
+				index[it.(*definitions.OMap).M["name"].(string)] = it
+			}
+			p := path
+			if p == "" {
+				p = "<root>"
+			}
+			for _, it := range wl {
+				n := it.(*definitions.OMap).M["name"].(string)
+				hv, has := index[n]
+				switch {
+				case !has:
+					out = append(out, it)
+				case !airframe.PyEq(definitions.Plain(hv), definitions.Plain(it)):
+					if held != nil {
+						*held = append(*held, p+"["+n+"]")
+					} else {
+						*conflicts = append(*conflicts, p+"["+n+"]")
+					}
+				}
+			}
+			return out
+		}
 	}
 	if !airframe.PyEq(definitions.Plain(have), definitions.Plain(want)) {
 		if path == "" {

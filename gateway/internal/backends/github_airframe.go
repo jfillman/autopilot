@@ -61,6 +61,60 @@ func (g *GitHub) FindPRIn(ctx context.Context, repo, branch string, tenants bool
 	return pr.result([2]any{"state", pr.State}), nil
 }
 
+// airframeStepBranch is airframe_step_branch: the branches airframe.apply opens a step's pull request from, in any session:
+// agent/airframe-<app>-<step>, with the -<8 hex> part of a session (this gateway's, branchForStep) or without it (Python's). Exact,
+// so app `a` step `tenants` never matches app `a-tenants`.
+func airframeStepBranch(app, step string) *regexp.Regexp {
+	return regexp.MustCompile(`\A` + regexp.QuoteMeta(AgentBranchPrefix+"airframe-"+app+"-"+step) + `(-[0-9a-f]{8})?\z`)
+}
+
+// EarlierPRIn is earlier_pr: an OPEN pull request ANY session opened for one step of airframe.apply's plan, from a branch of this
+// repository airframeStepBranch matches, into the default branch; nil if there is none. A call from a new session waits for it
+// instead of opening a second one. Whether a step is done is never decided from a branch name (an old or a misdirected merged pull
+// request says nothing of the default branch): apply compares the step's files with the default branch. Only the first 100 open
+// pull requests are read (one page): past them a second pull request for the step is possible, which is accepted (a person sees
+// both). GET only.
+func (g *GitHub) EarlierPRIn(ctx context.Context, repo, app, step string, tenants bool) (map[string]any, error) {
+	owner, name, err := g.SplitRepo(repo)
+	if err != nil {
+		return nil, err
+	}
+	rx := airframeStepBranch(app, step)
+	token, err := g.mintFor(ctx, owner, name, tenants)
+	if err != nil {
+		return nil, err
+	}
+	base, err := g.defaultBranch(ctx, token, owner, name)
+	if err != nil {
+		return nil, err
+	}
+	status, doc, err := g.gh(ctx, token, ghReq{ep: epListOpenPulls, owner: owner, name: name})
+	if err != nil {
+		return nil, err
+	}
+	list, ok := doc.([]any)
+	if status != 200 || !ok {
+		return nil, ghErrorOf("pulls", status, doc, "message")
+	}
+	for _, x := range list {
+		p, ok := x.(map[string]any)
+		if !ok {
+			continue
+		}
+		head := obj(p["head"])
+		ref, _ := head["ref"].(string)
+		src, _ := obj(head["repo"])["full_name"].(string)
+		if !rx.MatchString(ref) || !strings.EqualFold(src, owner+"/"+name) || p["state"] != "open" || obj(p["base"])["ref"] != base {
+			continue
+		}
+		n, _ := asInt64(p["number"])
+		u, _ := p["html_url"].(string)
+		sha, _ := head["sha"].(string)
+		return (&PR{Number: n, URL: u, Branch: ref, Commit: sha, State: "open"}).result([2]any{"state", "open"}), nil
+	}
+	return nil, nil
+}
+
 // PRPaths is pr_paths: the paths a pull request carries (GET /pulls/{n}/files, the first 100), sorted, for a receipt that names
 // only those.
 func (g *GitHub) PRPaths(ctx context.Context, repo string, number int64, tenants bool) ([]string, error) {

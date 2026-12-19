@@ -69,7 +69,7 @@ func FuzzMergeOnboardingFile(f *testing.F) {
 		if err != nil {
 			return
 		}
-		out, err := mergeOnboardingFile("o/x", "glidepath/envs/dev.yaml", existing, planFile{path: "glidepath/envs/dev.yaml", content: planned, value: want})
+		out, err := mergeOnboardingFile("o/x", "glidepath/envs/dev.yaml", existing, planFile{path: "glidepath/envs/dev.yaml", content: planned, value: want}, nil)
 		if err != nil || out == "" {
 			return
 		}
@@ -84,6 +84,16 @@ func FuzzMergeOnboardingFile(f *testing.F) {
 					t.Fatalf("the merge lost %q", k)
 				}
 				if !airframe.PyEq(definitions.Plain(have.M[k]), definitions.Plain(before.M[k])) {
+					if _, named := byName(before.M[k]); named {
+						// a list merged by name: every entry the file had is still there, as it was
+						hl, _ := have.M[k].([]any)
+						for i, it := range before.M[k].([]any) {
+							if i >= len(hl) || !airframe.PyEq(definitions.Plain(hl[i]), definitions.Plain(it)) {
+								t.Fatalf("the merge changed an entry of %q", k)
+							}
+						}
+						continue
+					}
 					if _, isMap := before.M[k].(*definitions.OMap); !isMap {
 						t.Fatalf("the merge changed %q", k)
 					}

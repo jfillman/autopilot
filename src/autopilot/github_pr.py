@@ -48,6 +48,13 @@ BROKER_URL = "http://cdevents-broker-auth.platform-system.svc:8080"
 _SEG = re.compile(r"^[A-Za-z0-9._-]{1,100}$")
 _BRANCH = re.compile(r"^[A-Za-z0-9._/-]{1,200}$")
 MAX_FILES = 50
+
+
+def airframe_step_branch(app: str, step: str) -> re.Pattern[str]:
+    """The branches airframe.apply opens a step's pull request from, in any session: agent/airframe-<app>-<step>, with the Go
+    gateway's -<8 hex> part of the session or without it. Exact, so app `a` step `tenants` never matches app `a-tenants`."""
+    return re.compile(rf"agent/airframe-{re.escape(app)}-{re.escape(step)}(-[0-9a-f]{{8}})?")
+
 MAX_FILE_BYTES = 1 << 20
 
 
@@ -266,6 +273,45 @@ class GitHubPRs:
         return {"pr": pr.get("number"), "url": pr.get("html_url"), "branch": branch,
                 "commit": (pr.get("head") or {}).get("sha"), "state": state}
 
+    def earlier_pr(self, repo: str, app: str, step: str, *, tenants: bool = False) -> dict[str, Any] | None:
+        """An OPEN pull request ANY session opened for one step of airframe.apply's plan: from a branch of this repository named
+        agent/airframe-<app>-<step> (this gateway's) or agent/airframe-<app>-<step>-<8 hex> (the Go gateway's, one per session),
+        into the default branch. None if there is none. A call from a new session waits for it instead of opening a second one.
+        Whether a step is done is never decided from a branch name (an old or a misdirected merged PR says nothing of the
+        default branch): apply compares the step's files with the default branch. Only the first 100 open pull requests are
+        read; past them a second pull request for the step is possible (accepted: a person sees both). GET only."""
+        owner, name = _split(repo)
+        rx = airframe_step_branch(app, step)
+        token = self._installation_token(owner, name, tenants=tenants)
+        base = self._default_branch(token, owner, name)
+        status, doc = self._gh_any(token, f"/repos/{owner}/{name}/pulls?state=open&per_page=100")
+        if status != 200 or not isinstance(doc, list):
+            raise GitHubError.of("pulls", status, doc)
+        for p in doc:
+            head = (p.get("head") or {}) if isinstance(p, dict) else {}
+            ref, src = head.get("ref"), ((head.get("repo") or {}).get("full_name") or "")
+            if not isinstance(ref, str) or not rx.fullmatch(ref) or not isinstance(src, str) or src.lower() != f"{owner}/{name}".lower():
+                continue
+            if p.get("state") == "open" and (p.get("base") or {}).get("ref") == base:
+                return {"pr": p.get("number"), "url": p.get("html_url"), "branch": ref, "commit": head.get("sha"), "state": "open"}
+        return None
+
+    def _default_branch(self, token: str, owner: str, name: str) -> str:
+        """The repository's default branch (GET /repos/{o}/{r}), as the Go gateway reads it."""
+        status, doc = self._gh_any(token, f"/repos/{owner}/{name}")
+        if status != 200:
+            raise GitHubError.of("repository", status, doc)
+        b = doc.get("default_branch") if isinstance(doc, dict) else None
+        if not isinstance(b, str) or not _BRANCH.match(b) or ".." in b:
+            raise GitHubError("GitHub answered with something that is not a repository")
+        return b
+
+    def read_default(self, repo: str, path: str, *, tenants: bool = False) -> dict[str, Any]:
+        """read_file at the repository's default branch, with one token: how airframe.apply reads the app's cicd.yaml."""
+        owner, name = _split(repo)
+        token = self._installation_token(owner, name, tenants=tenants)
+        return self._read_at(token, owner, name, path, self._default_branch(token, owner, name))
+
     def base_sha(self, repo: str, base: str = "main", *, tenants: bool = False) -> str:
         """The commit `base` is at now. A caller that reads files at it and passes it to ensure_pr(base_sha=) builds its branch on
         exactly what it read, so a commit that lands in between is not written over. GET only."""
@@ -366,7 +412,9 @@ class GitHubPRs:
         owner, name = _split(repo)
         if not _BRANCH.match(ref or "") or ".." in ref:
             raise Denied("GH-REF", f"{ref!r} is not a ref", "Pass a branch, tag or commit sha.")
-        token = self._installation_token(owner, name, tenants=tenants)
+        return self._read_at(self._installation_token(owner, name, tenants=tenants), owner, name, path, ref)
+
+    def _read_at(self, token: str, owner: str, name: str, path: str, ref: str) -> dict[str, Any]:
         quoted = urllib.parse.quote(path.strip("/"), safe="/")
         status, doc = self._gh_any(token, f"/repos/{owner}/{name}/contents/{quoted}?ref={urllib.parse.quote(ref, safe='')}")
         if status == 404:

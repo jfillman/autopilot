@@ -38,9 +38,18 @@ Resume is derived from GitHub, never from state kept here. Each step's branch is
 receipt was recorded) is finished by the next call: the PR the branch already has is returned, a branch without one gets
 its PR once its files are checked to be the ones this plan writes (APPLY-BRANCH-DIVERGED otherwise), and a merged step
 is skipped. A run killed at any point and started again with the same spec ends in the same PRs, no duplicates.
+A step another session opened and is still open (a person's new prompt starts a new session; the Go gateway names each
+session's branch agent/airframe-<app>-<step>-<8 hex>) is found by that name in any session, into the default branch
+(GitHubPRs.earlier_pr): the call waits for a person to merge or close it and never opens a second one. Whether a step is done
+is decided by content: its files already on the default branch make it a no-op, whichever session (or person) put them there.
+
+The plan is made against the app's real cicd.yaml: a call without baseCicd (an agent cannot read a repository) reads it from
+the app repository's default branch (read_base_cicd). A GP-SCOPE refusal of the Ground step (app-repo) is APPLY-BASE-STALE:
+its patch would remove a field only a person may, which happens only when the plan was made against another cicd.yaml.
 """
 from __future__ import annotations
 
+import dataclasses
 import hashlib
 import json
 import re
@@ -74,6 +83,72 @@ def branch_for(app: str, step: str) -> str:
     return f"agent/airframe-{app}-{step}"
 
 
+CICD_FILE = "cicd.yaml"
+
+
+def read_base_cicd(git: Any, reg: Any, app: str) -> tuple[str | None, str | None]:
+    """The app's cicd.yaml as it is on its repository's default branch, for a call that was given no baseCicd (an agent cannot
+    read a repository, so it never has one): the plan's cicd.yaml patches are then made against the real file, never against
+    the scaffold's (a patch against the scaffold's would send deploy.environments without the Flight environments the real file
+    has, and a list replaces in a merge patch). (text, None), or (None, None) when the repository has no cicd.yaml (the planner
+    assumes the scaffold's, and says so), or (None, why) when it could not be read: refused (the repository is not an onboarded
+    app's yet), not a file, over 1 MiB or not text. That is said as an assumption too, never silently."""
+    if git is None or not hasattr(git, "read_default"):
+        return None, None
+    try:
+        have = git.read_default(f"{reg.owner}/{app}", CICD_FILE)
+    except Denied as e:
+        return None, f"refused: {e.rule}"
+    if have.get("found", True) is False:
+        return None, None
+    text = have.get("content")
+    if isinstance(text, str):
+        return text, None
+    note = have.get("note")
+    return None, note if isinstance(note, str) and note else "not a file"
+
+
+def _changeset(git: Any, airframe: Any, a: dict[str, Any]) -> tuple[Any, Any]:
+    """The plan apply and airframe.plan work from: against the caller's baseCicd, or else against the app's real cicd.yaml."""
+    cs, answer = airframe.changeset(a["spec"], a.get("baseCicd"))
+    if cs is None or a.get("baseCicd") is not None:
+        return cs, answer
+    repo = f"{airframe.registry.owner}/{cs.app}"
+    text, why = read_base_cicd(git, airframe.registry, cs.app)
+    if text is None:
+        if why:
+            cs.assumptions.append(f"{repo}'s cicd.yaml could not be read ({why}): the cicd.yaml patches assume the scaffold's")
+        return cs, answer
+    cs, answer = airframe.changeset(a["spec"], text)
+    if cs is not None:
+        cs.assumptions.append(f"the cicd.yaml patches are made against {repo}'s cicd.yaml as it is on its default branch")
+    return cs, answer
+
+
+def plan(git: Any, airframe: Any, a: dict[str, Any]) -> Any:
+    """airframe.plan: the planner's answer, made against the app's real cicd.yaml when the call gives no baseCicd."""
+    cs, answer = _changeset(git, airframe, a)
+    return answer if cs is None else dataclasses.asdict(cs)
+
+
+def removed_fields(verdict: dict, scope: list[dict]) -> list[str]:
+    """What a cicd.yaml change refused under GP-SCOPE removes: the pointers glidepath-api's verdict lists as `removed`, and those
+    of a GP-SCOPE-003 removal (a Flight environment)."""
+    out = {c.get("pointer") for c in verdict.get("changes") or [] if isinstance(c, dict) and c.get("change") == "removed"}
+    out |= {p.get("pointer") for p in scope if p.get("rule") == "GP-SCOPE-003" and "removed" in str(p.get("message", ""))}
+    return sorted({p[:100] for p in out if isinstance(p, str)})
+
+
+def stale_base(step: str, repo: str, fields: list[str], rules: list[str]) -> Denied:
+    """A GP-SCOPE refusal of a removal in the step that only adds Ground environments (app-repo): the plan was made against a
+    cicd.yaml that is not the one on the default branch (a merge patch's list replaces the file's, so what the stale base lacked
+    is removed)."""
+    shown = ", ".join(fields[:8]) + (f" and {len(fields) - 8} more" if len(fields) > 8 else "")
+    return Denied("APPLY-BASE-STALE", f"step {step}: the plan was made against an outdated cicd.yaml (the base is stale), not the one on "
+                  f"{repo}'s default branch: its patch would remove {shown} ({', '.join(rules)}: fields only a person may change)",
+                  "Call again without baseCicd: the tool reads cicd.yaml from the default branch and plans against it.")
+
+
 def _text(content: Any) -> str:
     return content if isinstance(content, str) else yaml.safe_dump(content, sort_keys=False)
 
@@ -89,23 +164,49 @@ def _header(text: str) -> str:
     return "".join(out)
 
 
-def _deep_merge(have: Any, want: Any, path: str, conflicts: list[str]) -> Any:
+def _by_name(items: Any) -> bool:
+    """A list whose every item is a mapping with a string `name`, unique in the list (env, ...): merged by name."""
+    if not isinstance(items, list) or not all(isinstance(i, dict) and isinstance(i.get("name"), str) for i in items):
+        return False
+    return len({i["name"] for i in items}) == len(items)
+
+
+def _deep_merge(have: Any, want: Any, path: str, conflicts: list[str], held: list[str] | None = None) -> Any:
     """`have` with every key of `want` set. A key that `have` holds with a different value is a conflict (a person set
-    it): named in `conflicts`, `have`'s value kept. Lists and scalars are compared whole, never merged."""
+    it): named in `conflicts`, `have`'s value kept. Lists of mappings with a `name` merge by name, as Kubernetes' strategic
+    merge does for env: an entry the plan adds is appended, one both hold alike is kept, one only the file holds stays, and one
+    both hold with other values is kept as the file has it and named in `held` (for a person: reported, never overwritten).
+    Other lists and scalars are compared whole, never merged."""
     if isinstance(have, dict) and isinstance(want, dict):
         out = dict(have)
         for k, v in want.items():
-            out[k] = _deep_merge(have[k], v, f"{path}.{k}" if path else str(k), conflicts) if k in have else v
+            out[k] = _deep_merge(have[k], v, f"{path}.{k}" if path else str(k), conflicts, held) if k in have else v
+        return out
+    if _by_name(have) and _by_name(want):
+        out = list(have)
+        index = {i["name"]: i for i in have}
+        for item in want:
+            if item["name"] not in index:
+                out.append(item)
+            elif index[item["name"]] != item:
+                (held if held is not None else conflicts).append(f"{path or '<root>'}[{item['name']}]")
         return out
     if have != want:
         conflicts.append(path or "<root>")
     return have
 
 
-def merge_onboarding_file(repo: str, path: str, existing: str, planned: str) -> str | None:
+def held_reason(repo: str, path: str, held: list[str]) -> str:
+    """The humanSteps reason of the entries a merge by name kept as the file has them."""
+    return (f"APPLY-CONFLICT: {repo} {path} already sets {', '.join(sorted(held))} to a different value than the plan: a person "
+            "set it, and apply keeps it as it is. Change the AppSpec to match the file, or have a person change the file (repo.pr.open).")
+
+
+def merge_onboarding_file(repo: str, path: str, existing: str, planned: str, held: list[str] | None = None) -> str | None:
     """The merged text of an onboarding-scaffolded file with the plan's keys added, or None when it already holds them
     all (nothing to write). APPLY-CONFLICT when a key the plan sets has another value there; APPLY-EXISTS when the file
-    is not a YAML mapping (it is not the scaffold, so a person looks)."""
+    is not a YAML mapping (it is not the scaffold, so a person looks). With `held`, an entry of a list merged by name that the
+    file holds with other values is named there instead (kept as the file has it, for a person) and the rest is merged."""
     try:
         have, want = yaml.safe_load(existing), yaml.safe_load(planned)
     except yaml.YAMLError:
@@ -117,7 +218,7 @@ def merge_onboarding_file(repo: str, path: str, existing: str, planned: str) -> 
                      "apply merges into the file Glidepath's onboarding scaffolds; this one is not a YAML mapping. Change "
                      "it with repo.pr.open for a person to review (airframe.status shows where the app is).")
     conflicts: list[str] = []
-    merged = _deep_merge(have, want, "", conflicts)
+    merged = _deep_merge(have, want, "", conflicts, held)
     if conflicts:
         raise Denied("APPLY-CONFLICT", f"{repo} {path} already sets {', '.join(sorted(conflicts))} to a different value than "
                      "the plan: a person set it", "Change the AppSpec to match the file, or have a person change the file "
@@ -127,7 +228,7 @@ def merge_onboarding_file(repo: str, path: str, existing: str, planned: str) -> 
     return _header(existing) + yaml.safe_dump(merged, sort_keys=False)
 
 
-def _cicd_files(glidepath: Any, session: Any, app: str, step: Any) -> tuple[list[dict], dict | None, str | None]:
+def _cicd_files(glidepath: Any, session: Any, app: str, step: Any, repo: str = "") -> tuple[list[dict], dict | None, str | None]:
     """The step's files, with cicd.yaml as glidepath-api resolves the plan's merge patch against the app's real file
     under the agent rules (the cicd.yaml glidepath.cicd.propose would write). (files, verdict, None), or ([], None, why)
     while glidepath-api does not know the app yet (not onboarded: a wait, not an error). Errors are refusals."""
@@ -146,6 +247,10 @@ def _cicd_files(glidepath: Any, session: Any, app: str, step: Any) -> tuple[list
                 raise Denied(e.get("rule") or "GP-API-400", e.get("message") or "glidepath-api refused the cicd.yaml change",
                              e.get("hint", ""))
             errors = [p for p in verdict.get("problems") or [] if p.get("severity") == "error"]
+            scope = [p for p in errors if p.get("rule") in HUMAN_REFUSALS]
+            removed = removed_fields(verdict, scope) if scope and step.id not in FLIGHT_HALF else []
+            if removed:
+                raise stale_base(step.id, repo, removed, sorted({str(p.get("rule")) for p in scope}))
             if errors:
                 first = errors[0]
                 raise Denied(first.get("rule") or "GP-SCOPE-001", "cicd.yaml: " + "; ".join(p.get("message", "") for p in errors),
@@ -191,7 +296,7 @@ def apply(git: Any, glidepath: Any, airframe: Any, session: Any, meta: dict[str,
     # proposeFlight is the caller's ask; the Clearance core refuses it (R025) for a definition that does not set
     # profile.airframe.proposeFlight, before this runs. Only a literal true counts.
     propose_flight = a.get("proposeFlight") is True
-    cs, answer = airframe.changeset(a["spec"], a.get("baseCicd"))
+    cs, answer = _changeset(git, airframe, a)
     if cs is None:
         return answer                   # an AF-SPEC-* refusal or needsInput: nothing was opened
     reg, app = airframe.registry, cs.app
@@ -227,6 +332,19 @@ def apply(git: Any, glidepath: Any, airframe: Any, session: Any, meta: dict[str,
             found = git.find_pr(repo, branch, tenants=tenants)
         except Denied:
             found = None                # the repo is not an onboarded app's yet (the broker's 403): nothing exists
+        if found is None:
+            # Another session's open pull request for this step (a person's new prompt starts a new session): it is the one a
+            # person merges, and no second one is opened; its receipt is that session's, not this call's. Whether a step is done
+            # is decided by its files: a step whose change is on the default branch already is a no-op (below).
+            try:
+                earlier = git.earlier_pr(repo, app, st.id, tenants=tenants)
+            except Denied:
+                earlier = None
+            if earlier:
+                waiting = (f"PR #{earlier['pr']} for step {st.id} is open from an earlier session: a person merges or closes it, then "
+                           "the next call goes on; apply never opens a second PR for a step")
+                row.update(status="waiting", pr=earlier["pr"], url=earlier["url"], reason=waiting)
+                continue
         if found and found["state"] == "merged":
             row.update(status="merged", pr=found["pr"], url=found["url"])
             continue
@@ -260,7 +378,7 @@ def apply(git: Any, glidepath: Any, airframe: Any, session: Any, meta: dict[str,
                 row.update(status="waiting", reason=waiting)
                 continue
         try:
-            files, verdict, why = _cicd_files(glidepath, session, app, st)
+            files, verdict, why = _cicd_files(glidepath, session, app, st, repo)
         except Denied as e:
             if not (flight and e.rule in HUMAN_REFUSALS):
                 raise
@@ -287,7 +405,10 @@ def apply(git: Any, glidepath: Any, airframe: Any, session: Any, meta: dict[str,
             elif have.get("content") == f["content"]:
                 continue
             elif any(r.match(f["path"]) for r in ONBOARDING_FILES) and isinstance(have.get("content"), str):
-                merged = merge_onboarding_file(repo, f["path"], have["content"], f["content"])
+                held: list[str] = []
+                merged = merge_onboarding_file(repo, f["path"], have["content"], f["content"], held)
+                if held:
+                    human.append({"id": st.id, "repo": repo, "paths": [f["path"]], "reason": held_reason(repo, f["path"], held)})
                 if merged is not None:
                     kept.append({"path": f["path"], "content": merged})
             else:
