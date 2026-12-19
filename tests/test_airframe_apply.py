@@ -43,6 +43,7 @@ class Hub:
         self.reqs: list[tuple[str, str, dict | None]] = []
         self.repos: dict[str, dict[str, dict[str, str]]] = {TENANTS: {"main": {}}}     # repo -> branch -> files
         self.onboarded: set[str] = set()
+        self.default: dict[str, str] = {}     # repo -> its default branch, when it is not main
         self.prs: dict[str, list[dict]] = {}
         self.trees: dict[str, dict[str, str]] = {}
         self.commits: dict[str, dict] = {}
@@ -53,13 +54,13 @@ class Hub:
     # -- the people and the platform -----------------------------------------------------------------------------
     def create_repo(self, repo: str) -> None:
         """The platform creates and onboards the repository once the tenants PR has merged."""
-        self.repos[repo] = {"main": {}}
+        self.repos[repo] = {self.default.get(repo, "main"): {}}
         self.onboarded.add(repo)
 
     def merge(self, repo: str, number: int) -> None:
         """A person's click."""
         pr = next(p for p in self.prs[repo] if p["number"] == number)
-        self.repos[repo]["main"].update(self.repos[repo][pr["head"]])
+        self.repos[repo][self.default.get(repo, "main")].update(self.repos[repo][pr["head"]])
         pr["merged_at"], pr["state"] = "2026-11-09T12:00:00Z", "closed"
 
     def delete_branch(self, repo: str, branch: str) -> None:
@@ -91,7 +92,7 @@ class Hub:
         if repo not in self.repos:
             return 404, b"{}"
         if method == "GET" and rest == "":
-            return 200, json.dumps({"default_branch": "main"}).encode()
+            return 200, json.dumps({"default_branch": self.default.get(repo, "main")}).encode()
         branches = self.repos[repo]
         if method == "GET" and (g := re.match(r"/git/ref/heads/(.+)$", rest)):
             return (200, json.dumps({"object": {"sha": branches.get(g.group(1) + "\0commit", f"sha-{repo}-{g.group(1)}")}}).encode()) if g.group(1) in branches else (404, b"{}")
@@ -133,7 +134,7 @@ class Hub:
             return 200, json.dumps(out).encode()
         if method == "GET" and (g := re.match(r"/pulls/(\d+)/files", rest)):
             pr = next(p for p in self.prs[repo] if p["number"] == int(g.group(1)))
-            head, main = branches[pr["head"]], branches["main"]
+            head, main = branches[pr["head"]], branches[self.default.get(repo, "main")]
             return 200, json.dumps([{"filename": k} for k, v in head.items() if main.get(k) != v]).encode()
         if method == "GET" and (g := re.match(r"/contents/([^?]+)\?ref=(.+)$", rest)):
             ref = urllib.parse.unquote(g.group(2))
@@ -418,6 +419,37 @@ def test_a_merged_pr_of_another_session_does_not_make_a_step_done_and_an_open_on
     second = apply(git, gp)
     assert second["state"] == "awaiting-merge" and second["step"] == "app-repo" and second["resumed"] is False
     assert statuses(second)["app-repo"] == "open" and second["pr"] not in (800, 801)
+
+
+def test_a_repository_whose_default_branch_is_not_main_is_planned_read_and_opened_against_that_branch(git, gp, hub):
+    """The plan (cicd.yaml), the per-file no-op read and the PR base all use the default branch, never a literal main."""
+    hub.default[APP] = "trunk"
+    out = apply(git, gp)
+    hub.merge(TENANTS, out["pr"])
+    hub.create_repo(APP)
+    assert list(hub.repos[APP]) == ["trunk"]
+    hub.repos[APP]["trunk"]["cicd.yaml"] = REAL_CICD
+    hub.reqs.clear()
+    second = apply(git, gp)
+    assert second["state"] == "awaiting-merge" and second["step"] == "app-repo" and statuses(second)["app-repo"] == "open"
+    assert [p["base"] for p in hub.prs[APP]] == ["trunk"], "the PR base is the default branch"
+    assert not [r for r in hub.reqs if "/heads/main" in r[1] and APP in r[1]] and not [r for r in hub.reqs if APP in r[1] and r[1].endswith("ref=main")]
+    hub.merge(APP, second["pr"])
+    n = len(hub.prs[APP])
+    third = apply(git, gp)
+    assert statuses(third)["app-repo"] == "merged" and len(hub.prs[APP]) == n, "merged into the default branch: nothing new is opened"
+
+
+def test_a_step_whose_change_is_on_a_default_branch_that_is_not_main_is_a_noop(git, gp, hub):
+    hub.default[APP] = "trunk"
+    out = apply(git, gp)
+    hub.merge(TENANTS, out["pr"])
+    hub.create_repo(APP)
+    cs, _ = fake_airframe().changeset(SPEC, REAL_CICD)
+    files = {f.path: airframe_apply._text(f.content) for f in cs.steps[[s.id for s in cs.steps].index("app-repo")].files}
+    hub.repos[APP]["trunk"].update({"cicd.yaml": REAL_CICD, **files})
+    done = apply(git, gp)
+    assert statuses(done)["app-repo"] == "noop" and APP not in hub.prs
 
 
 def test_an_unreadable_cicd_yaml_is_said_as_an_assumption(git, gp, hub, monkeypatch):

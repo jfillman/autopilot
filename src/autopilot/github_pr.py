@@ -312,11 +312,14 @@ class GitHubPRs:
         token = self._installation_token(owner, name, tenants=tenants)
         return self._read_at(token, owner, name, path, self._default_branch(token, owner, name))
 
-    def base_sha(self, repo: str, base: str = "main", *, tenants: bool = False) -> str:
-        """The commit `base` is at now. A caller that reads files at it and passes it to ensure_pr(base_sha=) builds its branch on
+    def base_sha(self, repo: str, base: str | None = None, *, tenants: bool = False) -> str:
+        """The commit `base` (None: the repository's default branch) is at now. A caller that reads files at it and passes it to ensure_pr(base_sha=) builds its branch on
         exactly what it read, so a commit that lands in between is not written over. GET only."""
         owner, name = _split(repo)
-        status, ref = self._gh(self._installation_token(owner, name, tenants=tenants), "GET", f"/repos/{owner}/{name}/git/ref/heads/{base}")
+        token = self._installation_token(owner, name, tenants=tenants)
+        if base is None:
+            base = self._default_branch(token, owner, name)
+        status, ref = self._gh(token, "GET", f"/repos/{owner}/{name}/git/ref/heads/{base}")
         if status != 200:
             raise GitHubError.of(f"base {base}", status, ref)
         return ref["object"]["sha"]
@@ -330,14 +333,23 @@ class GitHubPRs:
             raise GitHubError.of("pull files", status, doc)
         return sorted(f["filename"] for f in doc if isinstance(f, dict) and "filename" in f)
 
-    def repo_ready(self, repo: str, base: str = "main", *, tenants: bool = False) -> bool:
-        """Does the repo exist, onboarded, with its base branch? False while the broker still refuses it as no app's
+    def repo_ready(self, repo: str, base: str | None = None, *, tenants: bool = False) -> bool:
+        """Does the repo exist, onboarded, with its base branch (None: its default branch)? False while the broker still refuses it as no app's
         repo (403) or it has no base branch (404): a repo the platform has not made yet. GET only."""
         owner, name = _split(repo)
         try:
             token = self._installation_token(owner, name, tenants=tenants)
         except Denied:
             return False
+        if base is None:
+            status, doc = self._gh_any(token, f"/repos/{owner}/{name}")
+            if status == 404:
+                return False
+            if status != 200:
+                raise GitHubError.of("repository", status, doc)
+            base = doc.get("default_branch") if isinstance(doc, dict) else None
+            if not isinstance(base, str) or not _BRANCH.match(base) or ".." in base:
+                raise GitHubError("GitHub answered with something that is not a repository")
         status, last_ = self._gh(token, "GET", f"/repos/{owner}/{name}/git/ref/heads/{base}")
         if status == 404:
             return False
@@ -364,17 +376,20 @@ class GitHubPRs:
         return [{"pr": p.get("number"), "url": p.get("html_url")} for p in doc if isinstance(p, dict)
                 and p.get("state") == "open" and (p.get("head") or {}).get("ref") == self.ONBOARDING_BRANCH]
 
-    def ensure_pr(self, repo: str, branch: str, title: str, files: list[dict], base: str = "main",
+    def ensure_pr(self, repo: str, branch: str, title: str, files: list[dict], base: str | None = None,
                   meta: dict[str, str] | None = None, body: str | None = None, *, tenants: bool = False,
                   base_sha: str | None = None, deny_paths: Any = None) -> dict[str, Any]:
         """open_pr that survives an interruption: the PR this branch already has is returned (`resumed`), a branch
         left without its PR (the call died between the ref and the pull request) gets the PR, once its files are
         checked to be the ones asked for, and only a branch that does not exist is built from the base as open_pr
         does. Nothing is ever pushed to or forced on an existing branch. deny_paths (the agent definition's, with the baseline
-        always) is checked before any request, so a protected path is refused before a token is asked for."""
+        always) is checked before any request, so a protected path is refused before a token is asked for. base None is the
+        repository's default branch, as the Go gateway reads it."""
         owner, name = _split(repo)
         check_deny_paths(files, deny_paths)
         token = self._installation_token(owner, name, tenants=tenants)
+        if base is None:
+            base = self._default_branch(token, owner, name)
         found = self._pr_of(token, owner, name, branch)
         if found is not None:
             return {**found, "resumed": True}

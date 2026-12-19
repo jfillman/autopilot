@@ -472,3 +472,18 @@ def test_a_files_true_against_a_patch_of_1_is_a_conflict_not_a_noop(git, hub):
     e = refused(git, values={"extraManifests": cm(1)})
     assert e.rule == "CONFIGURE-CONFLICT" and "extraManifests" in e.message
     assert configure(git, values={"extraManifests": cm(True)})["state"] == "noop"
+
+
+def test_configure_builds_on_and_opens_into_the_default_branch_when_it_is_not_main(tmp_path):
+    hub = DirHub()
+    hub.default[APP] = "trunk"
+    hub.create_repo(APP)
+    hub.repos[APP]["trunk"][PATH] = DEV
+    (tmp_path / "t").write_text("sa-1\n")
+    g = GitHubPRs(tmp_path / "t", broker_url="http://broker", api="https://api.github.test", opener=hub)
+    out = configure(g)
+    assert out["state"] == "awaiting-merge" and [p["base"] for p in hub.prs[APP]] == ["trunk"]
+    assert yaml.safe_load(hub.pr_files(APP, out["pr"])[PATH])["slos"] == [SLO]
+    hub.merge(APP, out["pr"])
+    again = configure(g)
+    assert again["state"] == "noop", "the merged change is found on the default branch"
