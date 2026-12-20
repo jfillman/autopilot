@@ -9,10 +9,12 @@ package dispatch
 // Python's local tooling (the `autopilot preflight` command), not part of the gateway process.
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log/slog"
 	"os"
 	"path"
 	"path/filepath"
@@ -20,6 +22,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/jfillman/autopilot/gateway/internal/definitions"
 	"go.yaml.in/yaml/v3"
@@ -486,44 +489,116 @@ func ScoreView(sc *Score, rec *RunRecord) map[string]any {
 
 // -- the ledger ---------------------------------------------------------------------------------------------------------
 
-// PreflightLedger is the latest Preflight result per definition name, kept with the definition's fingerprint: a run record of
-// a definition carries `preflight {result, definition, cases}` only while the definition is the one that was scored; an edited
-// definition is not-run again. In memory: a restart is not-run until the next PR check scores it (as Python's).
+// PreflightLedger is the latest Preflight result of each scored definition, by agent name and the definition's fingerprint: a run
+// record of a definition carries `preflight {result, definition, cases}` only when the definition it runs is one that was scored; an
+// edited definition is not-run until it is scored too. A candidate's score is kept beside the live definition's (another fingerprint),
+// so scoring a PR's candidate never takes the live definition's result away.
+//
+// With a Store (serve: pgstate's gateway_preflight_results) the store is the ledger, so a result outlives a restart; a store that
+// cannot be read gives no result (not-run), never a remembered one. Without a Store it is in memory (tests).
 type PreflightLedger struct {
+	// Store keeps the results; nil: in memory.
+	Store PreflightStore
+	// Timeout bounds one read or write of the Store (default 2 s): a run record waits on it.
+	Timeout time.Duration
+	// Now is the clock a score is stamped with (default time.Now).
+	Now func() time.Time
+	// Log, when set, is told of a Store that failed.
+	Log *slog.Logger
+
 	mu   sync.Mutex
-	rows map[string]ledgerRow
+	rows map[ledgerKey]PreflightRow
 }
 
-type ledgerRow struct {
-	fingerprint, result string
-	cases               int
+type ledgerKey struct{ agent, fingerprint string }
+
+// PreflightRow is one kept result: pass or fail, and how many cases were scored.
+type PreflightRow struct {
+	Result string
+	Cases  int
 }
 
-// Put records a score.
+// PreflightStore keeps the ledger's results across restarts.
+type PreflightStore interface {
+	// PutPreflight keeps a result for (agent, fingerprint); a result scored earlier than the one kept changes nothing.
+	PutPreflight(ctx context.Context, agent, fingerprint string, row PreflightRow, at time.Time) error
+	// GetPreflight is the result kept for (agent, fingerprint), or nil.
+	GetPreflight(ctx context.Context, agent, fingerprint string) (*PreflightRow, error)
+}
+
+func (l *PreflightLedger) ctx() (context.Context, context.CancelFunc) {
+	t := l.Timeout
+	if t <= 0 {
+		t = 2 * time.Second
+	}
+	return context.WithTimeout(context.Background(), t)
+}
+
+// Put records a score. The answer is what was recorded; with "error" when the Store could not keep it (the definition stays not-run).
 func (l *PreflightLedger) Put(name, fp string, passed bool, cases int) map[string]any {
 	res := "fail"
 	if passed {
 		res = "pass"
 	}
+	out := map[string]any{"fingerprint": fp, "result": res, "cases": cases}
+	row := PreflightRow{Result: res, Cases: cases}
+	if l.Store != nil {
+		now := time.Now
+		if l.Now != nil {
+			now = l.Now
+		}
+		ctx, cancel := l.ctx()
+		defer cancel()
+		if err := l.Store.PutPreflight(ctx, name, fp, row, now()); err != nil {
+			l.warn("the Preflight result could not be kept", name, err)
+			out["error"] = "the result could not be kept: " + err.Error()
+		}
+		return out
+	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if l.rows == nil {
-		l.rows = map[string]ledgerRow{}
+		l.rows = map[ledgerKey]PreflightRow{}
 	}
-	l.rows[name] = ledgerRow{fp, res, cases}
-	return map[string]any{"fingerprint": fp, "result": res, "cases": cases}
+	l.rows[ledgerKey{name, fp}] = row
+	return out
 }
 
-// Of is the Gateway.Preflight callable: the result of a definition while it is the one that was scored.
+// Of is the Gateway.Preflight callable: the result of a definition when this definition is one that was scored, else nil (not-run).
+// A Store that cannot answer is nil too: a lookup failure is never a pass, and never fails the run.
 func (l *PreflightLedger) Of(d *definitions.Definition) *PreflightResult {
-	l.mu.Lock()
-	row, ok := l.rows[d.Name]
-	l.mu.Unlock()
-	if !ok || row.fingerprint != Fingerprint(d) {
+	if d == nil {
 		return nil
 	}
-	c := int64(row.cases)
-	return &PreflightResult{Result: row.result, Cases: &c}
+	fp := Fingerprint(d)
+	var row *PreflightRow
+	if l.Store != nil {
+		ctx, cancel := l.ctx()
+		defer cancel()
+		got, err := l.Store.GetPreflight(ctx, d.Name, fp)
+		if err != nil {
+			l.warn("the Preflight result could not be read: the run records say not-run", d.Name, err)
+			return nil
+		}
+		row = got
+	} else {
+		l.mu.Lock()
+		if r, ok := l.rows[ledgerKey{d.Name, fp}]; ok {
+			row = &r
+		}
+		l.mu.Unlock()
+	}
+	if row == nil || (row.Result != "pass" && row.Result != "fail") {
+		return nil
+	}
+	c := int64(row.Cases)
+	return &PreflightResult{Result: row.Result, Cases: &c}
+}
+
+func (l *PreflightLedger) warn(msg, agent string, err error) {
+	if l.Log != nil {
+		l.Log.Warn(msg, "agent", agent, "err", err.Error())
+	}
 }
 
 // Fingerprint is a stable digest of a parsed definition: everything the loader reads from the file, so a score belongs to the

@@ -45,6 +45,16 @@ DO $$ BEGIN
   END IF;
 END $$`
 
+// goPreflightSchema is the Preflight ledger (I-127): the latest result of each scored definition, by agent and fingerprint, so a run
+// record says the definition's result after a restart too. Only the Go gateway reads it; additive and idempotent.
+const goPreflightSchema = `CREATE TABLE IF NOT EXISTS gateway_preflight_results (
+  agent       text        NOT NULL,
+  fingerprint text        NOT NULL,
+  result      text        NOT NULL CHECK (result IN ('pass', 'fail')),
+  cases       integer     NOT NULL CHECK (cases >= 0),
+  scored_at   timestamptz NOT NULL,
+  PRIMARY KEY (agent, fingerprint))`
+
 const viaKnowsAnswer = `EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid = to_regclass('gateway_trigger_launches')
     AND conname = 'gateway_trigger_launches_via_check' AND pg_get_constraintdef(oid) LIKE '%''answer''%')`
 
@@ -102,7 +112,7 @@ func Open(ctx context.Context, dsn string, maxConns int32) (*State, error) {
 		s.Close(ctx)
 		return nil, fmt.Errorf("schema: %w", err)
 	}
-	for _, stmt := range []string{goSchema, goLostSchema, goAnswerSchema} {
+	for _, stmt := range []string{goSchema, goLostSchema, goAnswerSchema, goPreflightSchema} {
 		if _, err := pool.Exec(ctx, stmt); err != nil {
 			s.Close(ctx)
 			return nil, fmt.Errorf("schema: %w", err)

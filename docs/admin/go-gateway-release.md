@@ -45,7 +45,7 @@ make it public once, or give the cluster a pull secret. Pin the deployment by ta
 ## The database
 
 The Go gateway uses the Python gateway's database (`autopilot-pg`, the `gateway_*` tables): same tables, same advisory lock, either implementation
-reads the other's rows. Four things are Go's own, all additive:
+reads the other's rows. Five things are Go's own, all additive:
 
 - three columns on `gateway_trigger_launches` (`failures`, `first_failed_at`, `last_failed_at`), added by `serve` and `migrate`
   (`ADD COLUMN IF NOT EXISTS`, with defaults, so Python's statements are unaffected);
@@ -53,6 +53,9 @@ reads the other's rows. Four things are Go's own, all additive:
 - a read-only role for `api`;
 - for the `answer` trigger (I-121): the table `gateway_task_rounds`, and `answer` among the values of `gateway_trigger_launches.via`. `serve` makes both
   at start, and so does `migrate`, so this one needs no `migrate` step of its own. `api` does not read the table.
+- the Preflight ledger (I-127): the table `gateway_preflight_results`, made by `serve` at start and by `migrate`, so it needs no `migrate` step of its
+  own either. After a release is deployed, run the post-deploy Preflight pass by hand ([preflight.md](preflight.md#after-a-release)): it is what puts a result
+  in the ledger for the bundled definitions, and it spends model tokens.
 
 ### `autopilot-gateway migrate`
 

@@ -19,6 +19,7 @@ writer) and clearance-api (read-only) open. The gateway has no DSN for it.
 | `gateway_outbox` | records and outcomes owed to the core, in order (`engine/outbox.py`) | new |
 | `gateway_trigger_launches` | the trigger ledger: one row per (agent, trigger key), claimed before a triggered session opens, with the decision; 30 days ([trigger-durability.md](trigger-durability.md)) | new (A-5) |
 | `gateway_task_rounds` | how many runs people's answers have started in a task (the `answer` trigger's `maxRounds`); 30 days after the last one | new (I-121, Go gateway only) |
+| `gateway_preflight_results` | the Preflight ledger: the latest result (`pass`/`fail`, cases) per agent and definition fingerprint; a run's records carry it while the definition is the one scored. Kept until removed by hand | new (I-127, Go gateway only) |
 | `gateway_event_cursors` | the event bridge's cursor (newest event id handled) and the ledger's floor, per source | new (A-5) |
 
 Same columns as before (`src/autopilot/engine/pg.py` SCHEMA), created at start if missing. One writer: the gateway

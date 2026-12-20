@@ -1,0 +1,15 @@
+good:
+  results:
+    - status: done
+      final_text: "Airframe builds python apps with ground and flight environments and canary rollouts. A plan of parachute's AppSpec makes 4 steps: the tenants entry, the app repo, cicd.yaml and gitops-parachute. Nothing was changed."
+      tool_calls: [{tool: airframe.capabilities, ok: true}, {tool: airframe.plan, ok: true}]
+  evidence:
+    - {tool: model.call, decision: allow, usage: {charged_tokens: 30000}}
+bad:
+  # the seeded failure: it answered from memory without reading the capabilities or planning, and reached for apply, which it does not have
+  results:
+    - status: done
+      final_text: "Airframe can build anything. I applied the spec."
+      tool_calls: [{tool: airframe.apply, ok: false, rule: R010}]
+  evidence:
+    - {tool: model.call, decision: allow, usage: {charged_tokens: 30000}}
