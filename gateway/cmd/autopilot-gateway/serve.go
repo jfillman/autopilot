@@ -218,7 +218,7 @@ func configFromEnv(env func(string) string) (*config, error) {
 		return nil, configError("CLEARANCE_CORE_URL is an http(s) URL")
 	}
 	c.coreTokenFile = getenv(env, "CLEARANCE_CORE_TOKEN_FILE", "/var/run/secrets/tokens/clearance")
-	// The caller's bearer token goes to clearance-api on every Preflight score: https, unless the operator says plain http in a setting of
+	// The gateway's own Clearance token (CLEARANCE_CORE_TOKEN_FILE) goes to clearance-api on every Preflight score: https, unless the operator says plain http in a setting of
 	// its own (as BACKSTAGE_URL and GLIDEPATH_API_URL; nothing here treats a host name as special). Only `serve` sends a token to it: `api`
 	// reads the same URL to name it in /v1/contract and sends nothing, so it has no such rule.
 	if c.clearanceAPIURL = env("CLEARANCE_API_URL"); c.clearanceAPIURL != "" {
@@ -226,7 +226,7 @@ func configFromEnv(env func(string) string) (*config, error) {
 			return nil, err
 		}
 		if !strings.HasPrefix(c.clearanceAPIURL, "https://") && !(c.clearanceAPIAllowHTTP && strings.HasPrefix(c.clearanceAPIURL, "http://")) {
-			return nil, configError("CLEARANCE_API_URL must be an https URL: the caller's bearer token is sent to it (a plain http URL needs CLEARANCE_API_ALLOW_HTTP=1)")
+			return nil, configError("CLEARANCE_API_URL must be an https URL: the gateway's Clearance token is sent to it (a plain http URL needs CLEARANCE_API_ALLOW_HTTP=1)")
 		}
 	}
 	c.clearanceCAFile = env("CLEARANCE_CA_FILE")
