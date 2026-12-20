@@ -18,12 +18,24 @@ func NewPreflightResults(st *State) *PreflightResults { return &PreflightResults
 
 var _ dispatch.PreflightStore = (*PreflightResults)(nil)
 
-// PutPreflight keeps a result; one scored earlier than the result kept changes nothing.
-func (p *PreflightResults) PutPreflight(ctx context.Context, agent, fingerprint string, row dispatch.PreflightRow, at time.Time) error {
-	_, err := p.st.Pool.Exec(ctx, `INSERT INTO gateway_preflight_results (agent, fingerprint, result, cases, scored_at) VALUES ($1, $2, $3, $4, $5)
+// PutPreflight keeps a result and answers the row kept: one scored earlier than the result kept changes nothing, and the answer is the
+// kept row. One statement: the upsert's RETURNING gives the written row, and when the guard refused the write the kept row is read
+// in the same snapshot.
+func (p *PreflightResults) PutPreflight(ctx context.Context, agent, fingerprint string, row dispatch.PreflightRow, at time.Time) (*dispatch.PreflightRow, error) {
+	var kept dispatch.PreflightRow
+	err := p.st.Pool.QueryRow(ctx, `WITH up AS (
+		INSERT INTO gateway_preflight_results (agent, fingerprint, result, cases, scored_at) VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (agent, fingerprint) DO UPDATE SET result = EXCLUDED.result, cases = EXCLUDED.cases, scored_at = EXCLUDED.scored_at
-		WHERE gateway_preflight_results.scored_at <= EXCLUDED.scored_at`, agent, fingerprint, row.Result, row.Cases, at)
-	return err
+		WHERE gateway_preflight_results.scored_at <= EXCLUDED.scored_at
+		RETURNING result, cases)
+		SELECT result, cases FROM up
+		UNION ALL
+		SELECT result, cases FROM gateway_preflight_results WHERE agent = $1 AND fingerprint = $2 AND NOT EXISTS (SELECT 1 FROM up)`,
+		agent, fingerprint, row.Result, row.Cases, at).Scan(&kept.Result, &kept.Cases)
+	if err != nil {
+		return nil, err
+	}
+	return &kept, nil
 }
 
 // GetPreflight is the result kept for (agent, fingerprint), or nil.

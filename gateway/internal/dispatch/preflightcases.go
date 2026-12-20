@@ -520,8 +520,9 @@ type PreflightRow struct {
 
 // PreflightStore keeps the ledger's results across restarts.
 type PreflightStore interface {
-	// PutPreflight keeps a result for (agent, fingerprint); a result scored earlier than the one kept changes nothing.
-	PutPreflight(ctx context.Context, agent, fingerprint string, row PreflightRow, at time.Time) error
+	// PutPreflight keeps a result for (agent, fingerprint) and answers the row kept after it: a result scored earlier than the one
+	// already kept changes nothing, and the answer is then the kept one.
+	PutPreflight(ctx context.Context, agent, fingerprint string, row PreflightRow, at time.Time) (*PreflightRow, error)
 	// GetPreflight is the result kept for (agent, fingerprint), or nil.
 	GetPreflight(ctx context.Context, agent, fingerprint string) (*PreflightRow, error)
 }
@@ -534,7 +535,8 @@ func (l *PreflightLedger) ctx() (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.Background(), t)
 }
 
-// Put records a score. The answer is what was recorded; with "error" when the Store could not keep it (the definition stays not-run).
+// Put records a score. The answer is what the ledger holds for the definition after it: with "superseded" when a later score was
+// already kept (the answer is that one), with "error" when the Store could not keep it (the definition stays as it was).
 func (l *PreflightLedger) Put(name, fp string, passed bool, cases int) map[string]any {
 	res := "fail"
 	if passed {
@@ -549,9 +551,16 @@ func (l *PreflightLedger) Put(name, fp string, passed bool, cases int) map[strin
 		}
 		ctx, cancel := l.ctx()
 		defer cancel()
-		if err := l.Store.PutPreflight(ctx, name, fp, row, now()); err != nil {
+		kept, err := l.Store.PutPreflight(ctx, name, fp, row, now())
+		switch {
+		case err != nil:
 			l.warn("the Preflight result could not be kept", name, err)
 			out["error"] = "the result could not be kept: " + err.Error()
+		case kept == nil:
+			out["error"] = "the result could not be kept: the store kept nothing"
+		case *kept != row:
+			// a later score of this definition was already kept: the answer is what the run records will say
+			out["result"], out["cases"], out["superseded"] = kept.Result, kept.Cases, true
 		}
 		return out
 	}

@@ -20,17 +20,17 @@ type fakePreflightStore struct {
 	gets    int
 }
 
-func (f *fakePreflightStore) PutPreflight(_ context.Context, agent, fp string, row dispatch.PreflightRow, _ time.Time) error {
+func (f *fakePreflightStore) PutPreflight(_ context.Context, agent, fp string, row dispatch.PreflightRow, _ time.Time) (*dispatch.PreflightRow, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	if f.failPut != nil {
-		return f.failPut
+		return nil, f.failPut
 	}
 	if f.rows == nil {
 		f.rows = map[[2]string]dispatch.PreflightRow{}
 	}
 	f.rows[[2]string{agent, fp}] = row
-	return nil
+	return &row, nil
 }
 
 func (f *fakePreflightStore) GetPreflight(_ context.Context, agent, fp string) (*dispatch.PreflightRow, error) {

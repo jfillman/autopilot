@@ -46,10 +46,18 @@ def bundled_with_cases(agents_dir: Path, cases_dir: Path) -> list[str]:
     return sorted(n for n in named if (agents_dir / f"{n}.yaml").is_file())
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    """A redirect is answered as it came, never followed: following one would send the bearer token to wherever it points."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
 class Gateway:
     def __init__(self, url: str, token_file: str, on_behalf_of: str, ca_file: str | None, timeout: float = 30):
         self.url, self.token_file, self.on_behalf_of, self.timeout = url.rstrip("/"), token_file, on_behalf_of, timeout
-        self.ctx = ssl.create_default_context(cafile=ca_file) if ca_file else None
+        ctx = ssl.create_default_context(cafile=ca_file) if ca_file else ssl.create_default_context()
+        self.opener = urllib.request.build_opener(_NoRedirect(), urllib.request.HTTPSHandler(context=ctx))
 
     def call(self, method: str, path: str, body: dict | None = None) -> tuple[int, dict]:
         token = Path(self.token_file).read_text().strip()
@@ -57,7 +65,7 @@ class Gateway:
         req = urllib.request.Request(self.url + path, data=data, method=method, headers={
             "Authorization": f"Bearer {token}", ON_BEHALF_OF: self.on_behalf_of, "Content-Type": "application/json"})
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout, context=self.ctx) as r:
+            with self.opener.open(req, timeout=self.timeout) as r:
                 return r.status, json.loads(r.read() or b"{}")
         except urllib.error.HTTPError as e:
             try:
@@ -104,6 +112,8 @@ def score_one(gw: Gateway, name: str, document: dict, model_tokens: int, max_wai
         row.update(ok=False, detail="scored, but the gateway kept no result (more than one fingerprint, or no ledger)")
     elif rec.get("error"):
         row.update(ok=False, detail=f"scored, not kept: {rec['error']}")
+    elif rec.get("superseded"):
+        row.update(ok=False, detail=f"scored, but a later score of this definition is kept: {rec.get('result')} ({rec.get('cases')} cases)")
     else:
         row.update(ok=row["passed"], detail=f"{rec.get('result')} ({rec.get('cases')} cases), kept for fingerprint {str(rec.get('fingerprint'))[:12]}")
     return row

@@ -9,6 +9,10 @@ name: preflight-live
 on:
   workflow_dispatch:
     inputs:
+      ref:
+        description: The release the gateway runs (its gateway-go-v* tag); the definitions scored are read at it, so they are the deployed ones
+        required: true
+        type: string
       gateway_url:
         description: The deployed gateway's URL (https)
         required: true
@@ -53,6 +57,8 @@ jobs:
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.ref }}
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"

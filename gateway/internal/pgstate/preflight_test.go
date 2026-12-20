@@ -30,7 +30,10 @@ func TestThePreflightLedgerSurvivesARestart(t *testing.T) {
 		t.Fatal(out)
 	}
 	older := &dispatch.PreflightLedger{Store: pgstate.NewPreflightResults(st), Now: func() time.Time { return t0.Add(-time.Hour) }}
-	older.Put("researcher", dispatch.Fingerprint(live), false, 1) // scored before the kept one: changes nothing
+	// scored before the kept one: changes nothing, and the answer says what is kept
+	if out := older.Put("researcher", dispatch.Fingerprint(live), false, 1); out["superseded"] != true || out["result"] != "pass" || out["cases"] != 2 || out["error"] != nil {
+		t.Fatalf("an older score's answer: %v", out)
+	}
 	st.Close(ctx)
 
 	st, err = pgstate.Open(ctx, dsn, 3) // restart
@@ -55,7 +58,9 @@ func TestThePreflightLedgerSurvivesARestart(t *testing.T) {
 		t.Fatalf("another fingerprint's score replaced this one: %+v", got)
 	}
 	ledger.Now = func() time.Time { return t0.Add(2 * time.Minute) }
-	ledger.Put("researcher", dispatch.Fingerprint(live), false, 2) // a later score of the same definition replaces it
+	if out := ledger.Put("researcher", dispatch.Fingerprint(live), false, 2); out["superseded"] != nil || out["result"] != "fail" { // a later score replaces it
+		t.Fatalf("a later score's answer: %v", out)
+	}
 	if got := ledger.Of(live); got == nil || got.Result != "fail" {
 		t.Fatalf("a later score: %+v", got)
 	}

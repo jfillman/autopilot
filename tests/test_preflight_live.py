@@ -113,3 +113,31 @@ def test_a_failed_case_or_a_result_not_kept_fails_the_pass(token, capsys):
 def test_usage_errors(token):
     assert pl.main(["--gateway-url", "http://gw", "--token-file", token, "--on-behalf-of", "user:a"]) == 2  # http without --allow-http
     assert pl.main(["--gateway-url", "https://gw", "--token-file", token, "--on-behalf-of", "user:a", "--agent", "no-such-agent"]) == 2
+
+
+def test_a_redirect_is_not_followed_with_the_token(token):
+    seen = []
+
+    class H(BaseHTTPRequestHandler):
+        def log_message(self, *a):
+            pass
+
+        def do_GET(self):
+            seen.append((self.path, self.headers.get("Authorization")))
+            if self.path.startswith("/v1/"):
+                self.send_response(302)
+                self.send_header("Location", "/elsewhere")
+                self.send_header("content-length", "0")
+                self.end_headers()
+                return
+            self.send_response(200)
+            self.end_headers()
+
+    srv = ThreadingHTTPServer(("127.0.0.1", 0), H)
+    threading.Thread(target=srv.serve_forever, daemon=True).start()
+    try:
+        gw = pl.Gateway(f"http://127.0.0.1:{srv.server_address[1]}", token, "user:admin", None)
+        code, _ = gw.call("GET", "/v1/preflight/cases?agent=researcher")
+    finally:
+        srv.shutdown()
+    assert code == 302 and [p for p, _ in seen] == ["/v1/preflight/cases?agent=researcher"]
