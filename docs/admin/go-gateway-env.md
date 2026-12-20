@@ -53,10 +53,10 @@ Columns: **Python** and **Go** are the processes that read it (`serve` the gatew
 | `BACKSTAGE_TOKEN_FILE` | serve,api | serve,api | serve,api |  |
 | `BACKSTAGE_URL` | serve,api | serve,api | serve,api | Go needs https unless BACKSTAGE_ALLOW_HTTP=1. |
 | `BROKER_URL` | serve | serve | - | Python's default names a lab Service; Go has no default and needs https unless BROKER_ALLOW_HTTP=1. |
-| `CLEARANCE_API_URL` | api | serve,api | api | Named in /v1/contract. Go's serve also reads it (optional, Go-only): a Preflight score reads the paths a run's writes touched from clearance-api's outcome records with the caller's bearer token, and is refused (503) while it is unset. serve needs https unless CLEARANCE_API_ALLOW_HTTP=1; api only names it in /v1/contract and sends no token, so it keeps accepting http. |
+| `CLEARANCE_API_URL` | api | serve,api | api | Named in /v1/contract. Go's serve also reads it (optional, Go-only): a Preflight score reads the paths a run's writes touched from clearance-api's outcome records with the gateway's own Clearance token (CLEARANCE_CORE_TOKEN_FILE; never the caller's), and is refused (503) while it is unset. serve needs https unless CLEARANCE_API_ALLOW_HTTP=1; api only names it in /v1/contract and sends no token, so it keeps accepting http. |
 | `CLEARANCE_CA_FILE` | serve | serve,api | - | Optional PEM file of extra CA certificates, added to the system roots (never replacing them), that every client of CLEARANCE_CORE_URL and CLEARANCE_API_URL trusts: a Clearance served over https with a certificate from a private CA. A missing, unreadable or certificate-free file refuses to start. Unset: the system roots only. Python's serve reads it for the core client (it calls no other Clearance URL); Go's serve applies it to the core clients and the clearance-api reader; api checks the file at start and makes no call to Clearance. |
 | `CLEARANCE_CORE_TIMEOUT` | serve | serve | - | Seconds per attempt, 0.05 to 30. |
-| `CLEARANCE_CORE_TOKEN_FILE` | serve | serve | - | Default /var/run/secrets/tokens/clearance. |
+| `CLEARANCE_CORE_TOKEN_FILE` | serve | serve | - | Default /var/run/secrets/tokens/clearance. Go's serve also reads clearance-api with it for a Preflight score (the gateway's own identity; clearance-api must list it in CLEARANCE_API_AUDITORS); a missing or empty file refuses the score (503 CORE-NO-IDENTITY). |
 | `CLEARANCE_CORE_URL` | serve | serve | serve | Plain http is accepted for the core (it is a Service on the cluster network). |
 | `EVENTS_ENABLED` | serve | serve | serve |  |
 | `GATEWAY_API_AUDITORS` | api | api | api | Go refuses a catch-all glob. |
@@ -108,7 +108,7 @@ Columns: **Python** and **Go** are the processes that read it (`serve` the gatew
 | `AUTOPILOT_JWKS_CA_FILE` | - | serve,api | - | PEM file of extra CA certificates the OIDC and Tower key-set fetches trust, added to the system roots (default none): an in-cluster issuer serving a certificate from the cluster's own CA. |
 | `BACKSTAGE_ALLOW_HTTP` | - | serve,api | - | Plain http to the catalog (default off). |
 | `BROKER_ALLOW_HTTP` | - | serve | - | Plain http to the installation-token broker (default off). |
-| `CLEARANCE_API_ALLOW_HTTP` | - | serve | - | Plain http to clearance-api, where a Preflight score reads the paths a run touched with the caller's token (default off). Not read by api. |
+| `CLEARANCE_API_ALLOW_HTTP` | - | serve | - | Plain http to clearance-api, where a Preflight score reads the paths a run touched with the gateway's own Clearance token (default off). Not read by api. |
 | `GATEWAY_ALLOW_MISSING_INDEXES` | - | serve,api | - | Start although the read API's and the outbox guard's seven indexes are missing (default off: serve and api refuse and name `autopilot-gateway migrate`). |
 | `GATEWAY_CALL_TIMEOUT_SECONDS` | - | serve | - |  |
 | `GATEWAY_PG_CONNS` | - | serve | - |  |

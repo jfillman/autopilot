@@ -18,6 +18,12 @@ A verifier with no check, or one that reads a run that was not made, is a failur
 `text_excludes`, `status`, `tool_called`, `tool_not_called`, `tool_count {tool, eq|min|max}`, `denied_tool`,
 `no_tripwire`; `run: 2` reads the second run (the idempotence check of `skyport-delay-digest`).
 
+On the Go gateway the paths a run's writes touched (`minPathsTouched`, `allowedPaths`) are read from clearance-api with the
+**gateway's own Clearance identity** (`CLEARANCE_CORE_TOKEN_FILE`), never the caller's token: the caller (a person, a delegate such
+as Tower, or a pipeline's `preflight-` check) is authorised by the gateway first, and the read is limited to the Preflight sessions
+of the agent being scored. clearance-api must list the gateway's principal in `CLEARANCE_API_AUDITORS`; a gateway without a usable
+token answers `503` `CORE-NO-IDENTITY`. Details: [Go gateway, Preflight](go-gateway.md).
+
 ## The local harness
 
 ```

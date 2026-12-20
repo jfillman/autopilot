@@ -6,9 +6,14 @@ package core
 // score reads them from there, at scoring time, from clearance-api (GET /v1/evidence?session=&outcomes=only, Clearance's
 // contract operation listEvidence). The core itself serves no reads.
 //
-// The read is made with the caller's own credentials: the bearer token the person (or the delegate naming one) presented to the
-// gateway, and for a delegate the on-behalf-of header, so clearance-api applies its own per-person scoping (a person sees their
-// runs, an agent's owner group its runs). Nothing is read with a wider identity than the one that asked for the score.
+// The read is made with the gateway's own Clearance identity (the token it already sends the core: CLEARANCE_CORE_TOKEN_FILE, a
+// projected service-account token for audience `clearance`), never with the caller's. The caller's token is for the gateway: its
+// audience is the gateway's own, and clearance-api takes neither that audience nor an on-behalf-of header from anyone outside its
+// delegates, so forwarding it failed every live score (503). The caller is authenticated and authorised by the gateway before any
+// read (Gateway.PreflightScore: a person who manages the agent), and the reads are narrowed here to one session at a time, a
+// session the gateway itself launched as a Preflight run of that agent (Gateway.candidateRunOf), with every record of another
+// session dropped; only the distinct paths go back into the score, never a record. clearance-api must let the gateway's
+// principal read evidence (CLEARANCE_API_AUDITORS).
 
 import (
 	"context"
@@ -22,6 +27,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/jfillman/clearance/client"
 )
 
 const (
@@ -32,15 +39,15 @@ const (
 	// OutcomeTimeout is one request's timeout.
 	OutcomeTimeout = 10 * time.Second
 	maxOutcomeBody = 8 << 20
-	// OnBehalfOfHeader is the header a delegate names a person in (Hangar's: clearance-api's CLEARANCE_ON_BEHALF_OF_HEADER).
-	OnBehalfOfHeader = "X-Hangar-On-Behalf-Of"
 )
 
 // OutcomeReader reads a session's outcome records from clearance-api.
 type OutcomeReader struct {
 	BaseURL string       // CLEARANCE_API_URL
 	HTTP    *http.Client // nil: a client with OutcomeTimeout that follows no redirect
-	Header  string       // the on-behalf-of header; empty is OnBehalfOfHeader
+	// Token is the gateway's own Clearance identity, asked on every read of a session (a projected token rotates in place). Nil, or a source
+	// that fails or gives nothing usable, is "no identity": the read is not made and the error says so (NoIdentityRule).
+	Token client.TokenSource
 }
 
 // PathsUnknown is the paths a session touched that could not be read: the score must not treat them as none.
@@ -49,10 +56,14 @@ type OutcomeReader struct {
 //
 // NotVisible is true when clearance-api answered but shows the caller none of the session's records at all: it scopes evidence per
 // viewer and drops what the caller may not see without saying so, so an empty list there is "nothing visible", not "nothing written".
+//
+// NoIdentity is true when the gateway has no usable Clearance identity of its own to read with (no token source, or one that fails or
+// is empty): nothing was sent.
 type PathsUnknown struct {
 	Msg        string
 	Refused    bool
 	NotVisible bool
+	NoIdentity bool
 }
 
 func (e *PathsUnknown) Error() string { return e.Msg }
@@ -60,8 +71,14 @@ func (e *PathsUnknown) Error() string { return e.Msg }
 // NotVisibleRule is the rule for a session none of whose records the caller may read (clearance-api's per-viewer scope).
 const NotVisibleRule = "CORE-NOT-VISIBLE"
 
-// Rule is OutageRule, RefusedRule or NotVisibleRule.
+// NoIdentityRule is the rule for a read the gateway could not make because it has no Clearance identity of its own to make it with.
+const NoIdentityRule = "CORE-NO-IDENTITY"
+
+// Rule is OutageRule, RefusedRule, NotVisibleRule or NoIdentityRule.
 func (e *PathsUnknown) Rule() string {
+	if e.NoIdentity {
+		return NoIdentityRule
+	}
 	if e.NotVisible {
 		return NotVisibleRule
 	}
@@ -85,24 +102,21 @@ func (r *OutcomeReader) client() *http.Client {
 // EffectPaths is the distinct paths the effects of a session's outcome records name, sorted. No effects is an empty list and a nil
 // error; anything that leaves the list uncertain (no API configured, unreachable, refused, an unreadable page, more pages than
 // OutcomeMaxPages, a cursor that does not advance) is a *PathsUnknown.
-func (r *OutcomeReader) EffectPaths(ctx context.Context, session, token, onBehalfOf string) ([]string, error) {
+func (r *OutcomeReader) EffectPaths(ctx context.Context, session string) ([]string, error) {
 	if r == nil || r.BaseURL == "" {
 		return nil, unknown(true, "no Clearance API is configured (CLEARANCE_API_URL), so the paths the run touched cannot be read")
 	}
 	if session == "" {
 		return nil, unknown(true, "no session to read the outcome records of")
 	}
-	if token == "" || strings.ContainsAny(token, " \t\r\n") || strings.ContainsAny(onBehalfOf, "\r\n") {
-		return nil, unknown(true, "no usable credentials to read the outcome records with")
+	token, err := r.token(ctx)
+	if err != nil {
+		return nil, err
 	}
-	hdr := r.Header
-	if hdr == "" {
-		hdr = OnBehalfOfHeader
-	}
-	// Visible first: clearance-api drops the records the caller may not see and still answers 200, so a session whose outcome records
+	// Visible first: clearance-api drops the records the reader may not see and still answers 200, so a session whose outcome records
 	// are hidden would read as "no effects". The session's own non-outcome records (its session.open at least) exist for every
 	// session the gateway opened; if none is visible, nothing about the session is.
-	probe, err := r.fetch(ctx, url.Values{"session": {session}, "outcomes": {"exclude"}, "limit": {"1"}}, token, onBehalfOf, hdr)
+	probe, err := r.fetch(ctx, url.Values{"session": {session}, "outcomes": {"exclude"}, "limit": {"1"}}, token)
 	if err != nil {
 		return nil, err
 	}
@@ -113,7 +127,7 @@ func (r *OutcomeReader) EffectPaths(ctx context.Context, session, token, onBehal
 		return nil, unknown(true, "the Clearance API's answer is not an evidence page")
 	}
 	if len(seenAny.Items) == 0 {
-		return nil, &PathsUnknown{Msg: "none of the session's records are visible to the caller, so the paths its writes touched cannot be known (clearance-api shows a person the runs they started)", NotVisible: true}
+		return nil, &PathsUnknown{Msg: "none of the session's records are visible to the gateway's Clearance identity, so the paths its writes touched cannot be known", NotVisible: true}
 	}
 	seen := map[string]bool{}
 	after := ""
@@ -125,7 +139,7 @@ func (r *OutcomeReader) EffectPaths(ctx context.Context, session, token, onBehal
 		if after != "" {
 			q.Set("after", after)
 		}
-		raw, err := r.fetch(ctx, q, token, onBehalfOf, hdr)
+		raw, err := r.fetch(ctx, q, token)
 		if err != nil {
 			return nil, err
 		}
@@ -154,17 +168,30 @@ func (r *OutcomeReader) EffectPaths(ctx context.Context, session, token, onBehal
 	return out, nil
 }
 
-// fetch is one GET /v1/evidence and its items (as the raw page for the outcome read; the probe only needs to know if there are any).
-func (r *OutcomeReader) fetch(ctx context.Context, q url.Values, token, onBehalfOf, hdr string) ([]byte, error) {
+// token is the gateway's own bearer token for clearance-api, or a *PathsUnknown with NoIdentity: never anyone else's.
+func (r *OutcomeReader) token(ctx context.Context) (string, error) {
+	if r.Token == nil {
+		return "", &PathsUnknown{Msg: "the gateway has no Clearance identity of its own to read the run's outcome records with (CLEARANCE_CORE_TOKEN_FILE)", Refused: true, NoIdentity: true}
+	}
+	t, err := r.Token.Token(ctx)
+	if err != nil { // (the error, which names the file, is not passed on to the caller)
+		return "", &PathsUnknown{Msg: "the gateway's Clearance identity could not be read (CLEARANCE_CORE_TOKEN_FILE)", Refused: true, NoIdentity: true}
+	}
+	if t == "" || strings.ContainsFunc(t, func(c rune) bool { return c <= 0x20 || c == 0x7f }) {
+		return "", &PathsUnknown{Msg: "the gateway's Clearance identity (CLEARANCE_CORE_TOKEN_FILE) is empty or not a usable token", Refused: true, NoIdentity: true}
+	}
+	return t, nil
+}
+
+// fetch is one GET /v1/evidence and its items (as the raw page for the outcome read; the probe only needs to know if there are any),
+// with the gateway's own token and no on-behalf-of header.
+func (r *OutcomeReader) fetch(ctx context.Context, q url.Values, token string) ([]byte, error) {
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(r.BaseURL, "/")+"/v1/evidence?"+q.Encode(), nil)
 	if err != nil {
 		return nil, unknown(true, "the Clearance API address is not usable: %v", err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
 	req.Header.Set("Accept", "application/json")
-	if onBehalfOf != "" {
-		req.Header.Set(hdr, onBehalfOf)
-	}
 	resp, err := r.client().Do(req)
 	if err != nil {
 		if ctx.Err() != nil {

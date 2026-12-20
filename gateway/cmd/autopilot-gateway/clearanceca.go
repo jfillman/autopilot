@@ -37,9 +37,14 @@ func coreOptions(cfg *config, definitions bool) client.Options {
 	return o
 }
 
-// outcomeReader reads a run's outcome records from clearance-api, trusting the CA file.
-func outcomeReader(cfg *config, header string) (*core.OutcomeReader, error) {
-	r := &core.OutcomeReader{BaseURL: cfg.clearanceAPIURL, Header: header}
+// outcomeReader reads a run's outcome records from clearance-api, trusting the CA file, as the gateway itself: with the token it
+// sends the core (CLEARANCE_CORE_TOKEN_FILE, re-read on every request), never a caller's. An unset file is no identity: a score
+// is then refused (CORE-NO-IDENTITY) and nothing is sent.
+func outcomeReader(cfg *config) (*core.OutcomeReader, error) {
+	r := &core.OutcomeReader{BaseURL: cfg.clearanceAPIURL}
+	if cfg.coreTokenFile != "" {
+		r.Token = client.FileToken(cfg.coreTokenFile)
+	}
 	if cfg.clearanceCAFile != "" {
 		hc, err := client.NewHTTPClient(cfg.clearanceCAFile, core.OutcomeTimeout)
 		if err != nil {

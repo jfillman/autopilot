@@ -5,26 +5,33 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"strings"
 	"sync"
 	"testing"
 	"time"
 
 	"github.com/jfillman/autopilot/gateway/internal/core"
 	"github.com/jfillman/autopilot/gateway/internal/dispatch"
+	"github.com/jfillman/clearance/client"
 )
+
+// gatewayToken is the gateway's own Clearance token in these tests (CLEARANCE_CORE_TOKEN_FILE in a deployment).
+const gatewayToken = "gateway-own-clearance-token"
 
 // fakeEffects is the effect paths clearance-api's outcome records name, per session; err is "unknown".
 type fakeEffects struct {
 	mu    sync.Mutex
 	paths map[string][]string
 	err   error
-	calls []struct{ session, token, obo string }
+	calls []struct{ session string }
 }
 
-func (f *fakeEffects) EffectPaths(_ context.Context, session, token, obo string) ([]string, error) {
+func (f *fakeEffects) EffectPaths(_ context.Context, session string) ([]string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
-	f.calls = append(f.calls, struct{ session, token, obo string }{session, token, obo})
+	f.calls = append(f.calls, struct{ session string }{session})
 	if f.err != nil {
 		return nil, f.err
 	}
@@ -75,8 +82,8 @@ func TestScoreReadsThePathsFromClearanceSoAMinPathsCasePasses(t *testing.T) {
 	if rec := out["record"].(map[string]any); rec["result"] != "pass" {
 		t.Fatalf("%v", rec)
 	}
-	// the read is made for that session with the caller's own token
-	if len(fe.calls) != 1 || fe.calls[0].session != sid || fe.calls[0].token != tok || fe.calls[0].obo != "" {
+	// the read is made for that session only (with the gateway's own identity: the reader is never handed the caller's token)
+	if len(fe.calls) != 1 || fe.calls[0].session != sid {
 		t.Fatalf("%+v", fe.calls)
 	}
 }
@@ -177,8 +184,8 @@ func TestScoreReadsNothingForARunThatHasNotFinished(t *testing.T) {
 	}
 }
 
-// A delegate (Tower's backend) naming a person: the read goes out with the delegate's token and that person.
-func TestScoreReadsAsTheDelegateForThePerson(t *testing.T) {
+// A delegate (Tower's backend) naming a person: the gateway authorises that person as before; the read is the gateway's own.
+func TestScoreForADelegateReadsTheSessionAsTheGateway(t *testing.T) {
 	p, fe, body, sid := pathsRig(t, 1, []string{"clusters/**"})
 	fe.paths[sid] = []string{"clusters/dev/app.yaml"}
 	finish(p, sid)
@@ -187,7 +194,7 @@ func TestScoreReadsAsTheDelegateForThePerson(t *testing.T) {
 	if err != nil || out["passed"] != true {
 		t.Fatalf("%v %v", out, err)
 	}
-	if len(fe.calls) != 1 || fe.calls[0].token != tok || fe.calls[0].obo != adminID {
+	if len(fe.calls) != 1 || fe.calls[0].session != sid {
 		t.Fatalf("%+v", fe.calls)
 	}
 }
@@ -204,7 +211,7 @@ func TestScoreThroughTheRealOutcomeReader(t *testing.T) {
 			`"outcome_of":{"seq":11,"hash":"aa"}}],"next":null}`))
 	}))
 	defer srv.Close()
-	p.g.Effects = &core.OutcomeReader{BaseURL: srv.URL}
+	p.g.Effects = &core.OutcomeReader{BaseURL: srv.URL, Token: client.StaticToken(gatewayToken)}
 	out, err := p.g.PreflightScore(ctx, p.person(adminID), body, "")
 	if err != nil || out["passed"] != true {
 		t.Fatalf("%v %v (%s)", out, err, query)
@@ -225,7 +232,7 @@ func TestScoreIsRefusedForARunTheCallerCannotSee(t *testing.T) {
 		_, _ = w.Write([]byte(`{"items":[],"next":null}`))
 	}))
 	defer srv.Close()
-	p.g.Effects = &core.OutcomeReader{BaseURL: srv.URL}
+	p.g.Effects = &core.OutcomeReader{BaseURL: srv.URL, Token: client.StaticToken(gatewayToken)}
 	out, err := p.g.PreflightScore(ctx, p.person(adminID), body, "")
 	var ce *dispatch.ControlError
 	if !errors.As(err, &ce) || ce.Status != 503 || ce.Rule != core.NotVisibleRule || out != nil {
@@ -251,7 +258,7 @@ func TestScoreReadsShareOneTimeBudget(t *testing.T) {
 	}))
 	defer srv.Close()
 	defer close(release)
-	p.g.Effects = &core.OutcomeReader{BaseURL: srv.URL}
+	p.g.Effects = &core.OutcomeReader{BaseURL: srv.URL, Token: client.StaticToken(gatewayToken)}
 	start := time.Now()
 	out, err := p.g.PreflightScore(ctx, p.person(adminID), body, "")
 	if ctlRule(err) != core.OutageRule || out != nil {
@@ -300,11 +307,11 @@ type effectsHook struct {
 	during func()
 }
 
-func (h *effectsHook) EffectPaths(ctx context.Context, session, token, obo string) ([]string, error) {
+func (h *effectsHook) EffectPaths(ctx context.Context, session string) ([]string, error) {
 	if h.during != nil {
 		h.during()
 	}
-	return h.fakeEffects.EffectPaths(ctx, session, token, obo)
+	return h.fakeEffects.EffectPaths(ctx, session)
 }
 
 // A write of the run that is queued when the core is down and delivered to Clearance after the read has been made is in neither place for
@@ -571,5 +578,121 @@ func TestAnUnfinishedCaseDoesNotWidenTheRefusedEntryCutoff(t *testing.T) {
 	finish(p, sid2)
 	if _, err = p.g.PreflightScore(ctx, p.person(adminID), body2, ""); ctlRule(err) != core.OutcomeRefusedRule {
 		t.Fatalf("%v", err)
+	}
+}
+
+// The fix for the live 503: the score's reads of clearance-api carry the gateway's own Clearance token and no on-behalf-of header,
+// never the caller's bearer token (its audience is the gateway's, which clearance-api refuses), whoever the caller is: a person, or a
+// delegate naming one. The fake answers 401 to any other credential, as clearance-api does, and every read names the scored session.
+func TestScoreReadsClearanceWithTheGatewaysOwnIdentityNotTheCallers(t *testing.T) {
+	for name, caller := range map[string]struct{ who, kind, obo string }{
+		"a person":                  {adminID, "", ""},
+		"a delegate naming someone": {delegateID, "workload", adminID},
+	} {
+		p, _, body, sid := pathsRig(t, 1, []string{"clusters/**"})
+		finish(p, sid)
+		var tok string
+		if caller.kind == "" {
+			tok = p.person(caller.who)
+		} else {
+			tok = p.who(caller.who, caller.kind)
+		}
+		var mu sync.Mutex
+		var seen []*http.Request
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			mu.Lock()
+			seen = append(seen, r.Clone(context.Background()))
+			mu.Unlock()
+			if r.Header.Get("Authorization") != "Bearer "+gatewayToken {
+				w.WriteHeader(http.StatusUnauthorized)
+				_, _ = w.Write([]byte(`{"error":"audience"}`))
+				return
+			}
+			_, _ = w.Write([]byte(`{"items":[{"schema":"clearance.evidence/v1","seq":12,"session":"` + sid + `","tool":"repo.pr.open","decision":"allow",` +
+				`"result":"opened PR 7","effect":{"repo":"jfillman/flight-api","pr":7,"paths":["clusters/dev/app.yaml"]},` +
+				`"outcome_of":{"seq":11,"hash":"aa"}}],"next":null}`))
+		}))
+		p.g.Effects = &core.OutcomeReader{BaseURL: srv.URL, Token: client.StaticToken(gatewayToken)}
+		out, err := p.g.PreflightScore(ctx, tok, body, caller.obo)
+		srv.Close()
+		if err != nil || out["passed"] != true {
+			t.Fatalf("%s: %v %v", name, out, err)
+		}
+		if len(seen) == 0 {
+			t.Fatalf("%s: no read reached clearance-api", name)
+		}
+		for _, r := range seen {
+			if got := r.Header.Get("Authorization"); got != "Bearer "+gatewayToken || got == "Bearer "+tok {
+				t.Fatalf("%s: a read carried %q, not the gateway's own token", name, got)
+			}
+			if r.Header.Get("X-Hangar-On-Behalf-Of") != "" {
+				t.Fatalf("%s: a read named a person: %v", name, r.Header)
+			}
+			if r.URL.Path != "/v1/evidence" || r.URL.Query().Get("session") != sid {
+				t.Fatalf("%s: a read not scoped to the scored session: %s", name, r.URL)
+			}
+		}
+	}
+}
+
+// The caller is still authorised exactly as before the read: someone who may not manage the agent is refused, and nothing is read
+// with the gateway's identity on their behalf.
+func TestScoreByACallerWhoMayNotManageTheAgentReadsNothing(t *testing.T) {
+	p, _, body, sid := pathsRig(t, 1, []string{"clusters/**"})
+	finish(p, sid)
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { hits++ }))
+	defer srv.Close()
+	p.g.Effects = &core.OutcomeReader{BaseURL: srv.URL, Token: client.StaticToken(gatewayToken)}
+	if out, err := p.g.PreflightScore(ctx, p.person("user:nobody"), body, ""); err == nil || out != nil {
+		t.Fatalf("%v %v", out, err)
+	}
+	if hits != 0 {
+		t.Fatalf("%d reads were made for a caller who may not score", hits)
+	}
+}
+
+// No Clearance identity of the gateway's own (no token source, or a token file that is missing or empty): the score is refused with
+// its own rule and a message that names the setting, nothing is sent to clearance-api (and so no caller token either), nothing is
+// recorded, and the run is untouched.
+func TestScoreWithoutTheGatewaysClearanceIdentityIsAClearRefusal(t *testing.T) {
+	empty := filepath.Join(t.TempDir(), "empty")
+	if err := os.WriteFile(empty, []byte("\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	for name, src := range map[string]client.TokenSource{
+		"no token source":    nil,
+		"a missing file":     client.FileToken(filepath.Join(t.TempDir(), "absent")),
+		"an empty file":      client.FileToken(empty),
+		"a token with space": client.StaticToken("two words"),
+	} {
+		p, _, body, sid := pathsRig(t, 0, nil)
+		finish(p, sid)
+		hits := 0
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			hits++
+			_, _ = w.Write([]byte(`{"items":[],"next":null}`))
+		}))
+		p.g.Effects = &core.OutcomeReader{BaseURL: srv.URL, Token: src}
+		out, err := p.g.PreflightScore(ctx, p.person(adminID), body, "")
+		var ce *dispatch.ControlError
+		if !errors.As(err, &ce) || ce.Rule != core.NoIdentityRule || ce.Status != 503 || out != nil ||
+			!strings.Contains(ce.Error(), "CLEARANCE_CORE_TOKEN_FILE") {
+			srv.Close()
+			t.Fatalf("%s: %v %v", name, out, err)
+		}
+		if hits != 0 {
+			srv.Close()
+			t.Fatalf("%s: %d requests were sent without the gateway's identity", name, hits)
+		}
+		if p.g.PreflightLedger.Of(p.g.Defs["researcher"]) != nil {
+			srv.Close()
+			t.Fatalf("%s: a refused score recorded a result", name)
+		}
+		if p.g.Store.Get(sid) == nil {
+			srv.Close()
+			t.Fatalf("%s: the run went away", name)
+		}
+		srv.Close()
 	}
 }

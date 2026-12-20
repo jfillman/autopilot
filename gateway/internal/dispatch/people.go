@@ -926,7 +926,7 @@ func (g *Gateway) PreflightScore(ctx context.Context, token string, body any, on
 				return nil, outboxError(err)
 			}
 		}
-		rec.PathsTouched, err = g.touchedPaths(readCtx, token, onBehalfOf, w.ids)
+		rec.PathsTouched, err = g.touchedPaths(readCtx, w.ids)
 		hold.release() // the sessions' calls are held off only for the reads of their paths
 		if err != nil {
 			return nil, err
@@ -956,17 +956,19 @@ func (g *Gateway) PreflightScore(ctx context.Context, token string, body any, on
 	return out, nil
 }
 
-// touchedPaths is the distinct paths touched by the effects of a case's sessions, read from the core's outcome records. Unknown is a
-// 503 control error (CORE-UNAVAILABLE when Clearance could not answer, CORE-REFUSED when it refused or answered nonsense, as every
-// other call that needs the core): retry the score; nothing was recorded.
-func (g *Gateway) touchedPaths(ctx context.Context, token, onBehalfOf string, sessions []string) ([]string, error) {
+// touchedPaths is the distinct paths touched by the effects of a case's sessions, read from the core's outcome records with the
+// gateway's own Clearance identity (the sessions are the Preflight runs of the agent the caller was authorised for, checked by
+// candidateRunOf; the caller's token is never sent on). Unknown is a 503 control error (CORE-UNAVAILABLE when Clearance could not
+// answer, CORE-REFUSED when it refused or answered nonsense, as every other call that needs the core, CORE-NO-IDENTITY when the
+// gateway has no Clearance token of its own): retry the score; nothing was recorded.
+func (g *Gateway) touchedPaths(ctx context.Context, sessions []string) ([]string, error) {
 	if g.Effects == nil {
 		return nil, &ControlError{core.RefusedRule, "the paths the run touched cannot be read: this gateway has no Clearance API configured (CLEARANCE_API_URL)", "", 503}
 	}
 	seen := map[string]bool{}
 	var out []string
 	for _, sid := range sessions {
-		paths, err := g.Effects.EffectPaths(ctx, sid, token, onBehalfOf)
+		paths, err := g.Effects.EffectPaths(ctx, sid)
 		if err != nil {
 			var pu *core.PathsUnknown
 			rule := core.OutageRule
@@ -974,8 +976,13 @@ func (g *Gateway) touchedPaths(ctx context.Context, token, onBehalfOf string, se
 				rule = pu.Rule()
 			}
 			hint := core.OutageHint
-			if rule == core.NotVisibleRule {
-				hint = "Score as the person who started the run (Clearance shows a person the runs they started), or have the caller read as an auditor."
+			switch rule {
+			case core.NotVisibleRule:
+				hint = "clearance-api shows the gateway none of the run's records: list the gateway's Clearance principal in clearance-api's CLEARANCE_API_AUDITORS."
+			case core.NoIdentityRule:
+				hint = "Give the gateway its Clearance token (CLEARANCE_CORE_TOKEN_FILE, a projected service-account token for audience clearance); the run itself is unaffected."
+			case core.RefusedRule:
+				hint = "If clearance-api refused the gateway's read (403), list the gateway's Clearance principal in its CLEARANCE_API_AUDITORS."
 			}
 			return nil, &ControlError{rule, "the paths the run touched are unknown, so it is not scored: " + err.Error(), hint, 503}
 		}

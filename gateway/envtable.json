@@ -28,7 +28,7 @@
    "python": "serve",
    "go": "serve",
    "class": "same",
-   "note": "Default /var/run/secrets/tokens/clearance."
+   "note": "Default /var/run/secrets/tokens/clearance. Go's serve also reads clearance-api with it for a Preflight score (the gateway's own identity; clearance-api must list it in CLEARANCE_API_AUDITORS); a missing or empty file refuses the score (503 CORE-NO-IDENTITY)."
   },
   {
    "name": "CLEARANCE_CORE_TIMEOUT",
@@ -51,7 +51,7 @@
    "class": "same",
    "deployed": "api",
    "example": "http://clearance-api.clearance-system.svc:8080",
-   "note": "Named in /v1/contract. Go's serve also reads it (optional, Go-only): a Preflight score reads the paths a run's writes touched from clearance-api's outcome records with the caller's bearer token, and is refused (503) while it is unset. serve needs https unless CLEARANCE_API_ALLOW_HTTP=1; api only names it in /v1/contract and sends no token, so it keeps accepting http."
+   "note": "Named in /v1/contract. Go's serve also reads it (optional, Go-only): a Preflight score reads the paths a run's writes touched from clearance-api's outcome records with the gateway's own Clearance token (CLEARANCE_CORE_TOKEN_FILE; never the caller's), and is refused (503) while it is unset. serve needs https unless CLEARANCE_API_ALLOW_HTTP=1; api only names it in /v1/contract and sends no token, so it keeps accepting http."
   },
   {
    "name": "AUTOPILOT_AUDIENCE",
@@ -663,7 +663,7 @@
    "go": "serve",
    "class": "new",
    "example": "1",
-   "note": "Plain http to clearance-api, where a Preflight score reads the paths a run touched with the caller's token (default off). Not read by api."
+   "note": "Plain http to clearance-api, where a Preflight score reads the paths a run touched with the gateway's own Clearance token (default off). Not read by api."
   },
   {
    "name": "BACKSTAGE_ALLOW_HTTP",
