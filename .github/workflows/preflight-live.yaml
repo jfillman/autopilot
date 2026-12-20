@@ -1,0 +1,88 @@
+name: preflight-live
+# The post-deploy Preflight pass (I-127, docs/admin/preflight.md "After a release"): scores each bundled definition that has cases on a
+# DEPLOYED gateway (tools/preflight_live.py), so the gateway's Preflight ledger holds a result for the live definitions and their run
+# records say pass or fail instead of not-run.
+#
+# Manual dispatch ONLY. Every run spends model tokens (each case's runs, up to model_tokens each), so it never runs on a schedule, a push
+# or a tag: run it after a gateway release is deployed. It needs a runner that can reach the gateway and holds a token the gateway accepts
+# from a delegate (a projected service-account token with the gateway's audience, mounted at token_file; nothing is stored as a secret).
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: The release the gateway runs (its gateway-go-v* tag); the definitions scored are read at it, so they are the deployed ones
+        required: true
+        type: string
+      gateway_url:
+        description: The deployed gateway's URL (https)
+        required: true
+        type: string
+      on_behalf_of:
+        description: The person the runs act for (a platform admin or the agents' owner), e.g. user:<name>
+        required: true
+        type: string
+      agents:
+        description: Space-separated bundled definitions to score (empty = every one with Preflight cases)
+        required: false
+        default: ""
+        type: string
+      runner:
+        description: The runner label (one that can reach the gateway and has token_file)
+        required: false
+        default: self-hosted
+        type: string
+      token_file:
+        description: The path of the gateway token on the runner
+        required: false
+        default: /var/run/secrets/autopilot/gateway-token
+        type: string
+      ca_file:
+        description: A CA bundle for the gateway's certificate (empty = the system's)
+        required: false
+        default: ""
+        type: string
+      model_tokens:
+        description: The model-token budget of each run
+        required: false
+        default: "150000"
+        type: string
+permissions:
+  contents: read
+concurrency:
+  group: preflight-live
+  cancel-in-progress: false
+jobs:
+  score-bundled:
+    runs-on: ${{ inputs.runner }}
+    timeout-minutes: 90
+    steps:
+      # The code that runs is this workflow's own commit; the release tag is read as DATA only (its agents/ and preflight/cases/), so the
+      # definitions scored are the deployed ones and nothing from the tag is executed.
+      - uses: actions/checkout@v4
+      - name: The deployed release's definitions and cases
+        env:
+          REF: ${{ inputs.ref }}
+        run: |
+          [[ "$REF" =~ ^gateway-go-v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::ref must be a gateway-go-vX.Y.Z tag"; exit 1; }
+          git fetch -q --no-tags --depth 1 origin "+refs/tags/${REF}:refs/tags/${REF}"
+          mkdir -p "$RUNNER_TEMP/release"
+          git archive "refs/tags/${REF}" agents preflight/cases | tar -x -C "$RUNNER_TEMP/release"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - run: pip install "pyyaml>=6"
+      - name: Score the bundled definitions on the deployed gateway
+        env:
+          GATEWAY_URL: ${{ inputs.gateway_url }}
+          ON_BEHALF_OF: ${{ inputs.on_behalf_of }}
+          AGENTS: ${{ inputs.agents }}
+          TOKEN_FILE: ${{ inputs.token_file }}
+          CA_FILE: ${{ inputs.ca_file }}
+          MODEL_TOKENS: ${{ inputs.model_tokens }}
+        run: |
+          set -o pipefail
+          args=(--gateway-url "$GATEWAY_URL" --token-file "$TOKEN_FILE" --on-behalf-of "$ON_BEHALF_OF" --model-tokens "$MODEL_TOKENS"
+                --agents-dir "$RUNNER_TEMP/release/agents" --cases-dir "$RUNNER_TEMP/release/preflight/cases")
+          [ -n "$CA_FILE" ] && args+=(--ca-file "$CA_FILE")
+          for a in $AGENTS; do args+=(--agent "$a"); done
+          python tools/preflight_live.py "${args[@]}" | tee -a "$GITHUB_STEP_SUMMARY"

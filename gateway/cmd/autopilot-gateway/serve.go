@@ -519,7 +519,8 @@ func serve(_ []string) int {
 	g.Events = pgstate.NewEvents(st)
 	g.RuntimeImages = cfg.runtimeImages
 	g.Fingerprint = dispatch.Fingerprint
-	g.PreflightLedger = &dispatch.PreflightLedger{}
+	// The Preflight ledger is kept in the gateway's database (I-127), so a definition's result survives a restart.
+	g.PreflightLedger = &dispatch.PreflightLedger{Store: pgstate.NewPreflightResults(st), Log: log}
 	if cfg.clearanceAPIURL != "" {
 		if cfg.clearanceAPIAllowHTTP && strings.HasPrefix(cfg.clearanceAPIURL, "http://") {
 			log.Warn("Preflight reads Clearance over plain http (CLEARANCE_API_ALLOW_HTTP): the caller's bearer token crosses the network unencrypted")

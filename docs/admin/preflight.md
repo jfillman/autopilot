@@ -29,8 +29,8 @@ autopilot preflight run --all     # every case with scripted runs: exit 0 only i
 ```
 
 `preflight/runs/<case id>.yaml` holds the scripted `good` run and the **seeded bad run** for a case. The six Skyport
-cases have both, and so do the three cases for deployed agents (`parachute-plans-then-applies`, `parachute-stops-on-bad-spec`,
-`researcher-reads-before-it-answers`); `--all` runs in CI (`.github/workflows/test.yaml`) and in `tests/test_preflight.py`. The two
+cases have both, and so do the six cases for deployed agents (`parachute-plans-then-applies`, `parachute-stops-on-bad-spec`,
+`researcher-reads-before-it-answers`, `app-provisioner-plans-a-good-spec`, `app-provisioner-asks-on-bad-spec`, `airframe-operator-plans-read-only`); `--all` runs in CI (`.github/workflows/test.yaml`) and in `tests/test_preflight.py`. The two
 platform cases (`liveness-probe-never-ready`, `auto-ready-no-ready-condition`) have no scripted runs yet and are skipped.
 
 ## On a definition PR
@@ -51,6 +51,51 @@ cases (`agent: <name>`):
    A run record of that definition (`run.launch`, `run.finish`, ...) then carries `preflight {result, definition,
    cases}` (what Clearance accepts) while the definition is unchanged; an edited definition is `not-run` again.
 
+## The ledger
+
+The ledger is the gateway's table `gateway_preflight_results` (I-127; [gateway-database.md](gateway-database.md)): one row per agent and
+definition fingerprint (`dispatch.Fingerprint`: everything the loader reads from the file), with `pass` or `fail`, the number of cases and when it
+was scored. It survives a restart. A candidate's score is a row of its own fingerprint, so scoring a PR never takes the live definition's result
+away; when the PR merges and the gateway loads that file, its runs carry the candidate's result. A later score of the same fingerprint
+replaces an earlier one. A run record reads the row of the definition it runs:
+
+| The ledger has | The run records say |
+|---|---|
+| a `pass` or `fail` for this fingerprint | that result, with `cases` |
+| nothing for this fingerprint (never scored, or edited since) | `not-run` |
+| no answer (the database could not be read within 2 s) | `not-run`, and the gateway logs a warning; the run goes on |
+
+The score answer's `record` says what was kept; with `error` when the table could not be written (the definition stays `not-run`; score
+again). A score is kept only when every run scored was of one fingerprint.
+
+## After a release
+
+The live agents are the bundled definitions (`agents/`), which no Glidepath PR check scores. After a gateway release is deployed, the
+**post-deploy Preflight pass** scores each bundled definition that has cases, on the deployed gateway, the same way the PR check does:
+
+```
+python tools/preflight_live.py --gateway-url https://<gateway> --token-file <token> --on-behalf-of user:<admin> [--agent <name> ...]
+```
+
+or the workflow `preflight-live` (`.github/workflows/preflight-live.yaml`), **manual dispatch only**:
+
+```
+gh workflow run preflight-live.yaml --repo <owner>/autopilot -f ref=gateway-go-vX.Y.Z -f gateway_url=https://<gateway> -f on_behalf_of=user:<admin> [-f agents="app-provisioner researcher"] [-f runner=<label>]
+```
+
+It sends each `agents/<name>.yaml` as the candidate document, read at `ref`, the release the gateway runs (the workflow reads the tag's `agents/` and
+`preflight/cases/` as data and runs its own commit's script; by hand, pass `--agents-dir`/`--cases-dir` from that tag), so the fingerprint scored is the live definition's
+(`TestABundledDefinitionSentAsACandidateHasTheLiveFingerprint`). It prints a table per definition and case and exits 1 when a case fails,
+a launch is refused, the runs do not finish or the result was not kept. Redirects are not followed (the token would go with them). The token is a bearer token the gateway accepts from a delegate
+(`AUTOPILOT_DELEGATES`), read from the file before every request and never printed; `on-behalf-of` must be a platform admin or the agents' owner.
+The workflow needs a runner that can reach the gateway and has such a token at `token_file`; nothing is stored as a repository secret.
+
+**Cost.** Every run spends model tokens, up to `--model-tokens` (150000) each: one pass is 6 runs today (`app-provisioner` 2, `parachute` 2,
+`researcher` 1, `airframe-operator` 1). It never runs on a schedule, a push or a tag.
+
+**Not covered.** `triage-agent` (an event agent) and `nightly-reviewer` (a scheduled agent) run with a workload identity, and a candidate
+run is a person's task run (`R001` for any other kind), so the live harness cannot run them and they have no cases: their records say `not-run`.
+
 ## What the deployed-agent cases cannot check
 
 The candidate runs clamped (above), and `airframe.apply` costs GitHub calls, so a live check of a `parachute` definition has no
@@ -61,7 +106,6 @@ language has no order, so "plan before apply" is not asserted as an order.
 
 ## What it does not do
 
-- The ledger is in memory: after a gateway restart a definition is `not-run` until the next PR check scores it.
 - Clearance's `preflight` record field holds `result`, `definition` and `cases` only. The per-case score, reasons and
   token counts are in the score response and the PR check, not the record; recording them needs a Clearance contract
   change (jfillman/clearance).

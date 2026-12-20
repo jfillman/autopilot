@@ -70,7 +70,7 @@ func Migrate(ctx context.Context, dsn string, o MigrateOptions) (created []strin
 			return nil, err
 		}
 	}
-	// The schema step is skipped when the database already has it (the Go-only columns, the lost-outcome table and what an answer trigger needs are the last things it adds): ALTER TABLE ... ADD COLUMN IF NOT EXISTS
+	// The schema step is skipped when the database already has it (the Go-only columns, the lost-outcome table, what an answer trigger needs and the Preflight ledger are the last things it adds): ALTER TABLE ... ADD COLUMN IF NOT EXISTS
 	// takes an ACCESS EXCLUSIVE lock even when the column is there, so a routine re-run must not run it.
 	var haveCols int
 	if err := conn.QueryRow(ctx, `SELECT count(*) FROM information_schema.columns WHERE table_schema = current_schema()
@@ -85,13 +85,17 @@ func Migrate(ctx context.Context, dsn string, o MigrateOptions) (created []strin
 	if err := conn.QueryRow(ctx, answerSchemaPresent).Scan(&haveAnswer); err != nil {
 		return nil, err
 	}
-	if haveCols == 3 && haveLost && haveAnswer {
+	var havePreflight bool
+	if err := conn.QueryRow(ctx, `SELECT to_regclass('gateway_preflight_results') IS NOT NULL`).Scan(&havePreflight); err != nil {
+		return nil, err
+	}
+	if haveCols == 3 && haveLost && haveAnswer && havePreflight {
 		o.Log("schema: present (no statement run)")
 	} else {
 		if _, err := conn.Exec(ctx, schema); err != nil {
 			return nil, fmt.Errorf("schema: %w", err)
 		}
-		for _, stmt := range []string{goSchema, goLostSchema, goAnswerSchema} {
+		for _, stmt := range []string{goSchema, goLostSchema, goAnswerSchema, goPreflightSchema} {
 			if _, err := conn.Exec(ctx, stmt); err != nil {
 				return nil, fmt.Errorf("schema: %w", err)
 			}

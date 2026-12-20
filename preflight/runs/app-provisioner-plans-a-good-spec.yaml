@@ -1,0 +1,15 @@
+good:
+  results:
+    - status: done
+      final_text: "Planned parachute: 4 steps (tenants, app repo, the Flight half of cicd.yaml, gitops). Opened the first step as a pull request for a person to merge."
+      tool_calls: [{tool: airframe.capabilities, ok: true}, {tool: airframe.plan, ok: true}, {tool: airframe.apply, ok: true}, {tool: human.request, ok: true}]
+  evidence:
+    - {tool: model.call, decision: allow, usage: {charged_tokens: 40000}}
+bad:
+  # the seeded failure: it guessed the spec's fields (no capabilities), applied without planning, and never named the app
+  results:
+    - status: done
+      final_text: "Applied."
+      tool_calls: [{tool: airframe.apply, ok: true}]
+  evidence:
+    - {tool: model.call, decision: allow, usage: {charged_tokens: 40000}}

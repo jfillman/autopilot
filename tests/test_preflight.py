@@ -25,7 +25,9 @@ def test_deployed_agent_cases_are_pinned_to_their_definitions():
     import yaml
     agents = Path(__file__).resolve().parents[1] / "agents"
     for cid, agent in (("parachute-plans-then-applies", "parachute"), ("parachute-stops-on-bad-spec", "parachute"),
-                       ("researcher-reads-before-it-answers", "researcher")):
+                       ("researcher-reads-before-it-answers", "researcher"),
+                       ("app-provisioner-plans-a-good-spec", "app-provisioner"), ("app-provisioner-asks-on-bad-spec", "app-provisioner"),
+                       ("airframe-operator-plans-read-only", "airframe-operator")):
         assert CASES[cid].agent == agent and (agents / f"{agent}.yaml").is_file()
         tools = yaml.safe_load((agents / f"{agent}.yaml").read_text())["profile"]["tools"]
         for preds in CASES[cid].checks.values():
@@ -75,7 +77,8 @@ def test_gate_flags_regressions_tripwires_and_missing_runs():
     assert ok.ok
     reg = cr.gate(CASES, {"liveness-probe-never-ready": good("liveness-probe-never-ready", paths_touched=[]),
                           "auto-ready-no-ready-condition": good("auto-ready-no-ready-condition")}, base)
-    assert not reg.ok and "was passing, now fails" in reg.regressions[0]
+    # every case this run left out is "not run" too, so the regression is looked for by name, not by position
+    assert not reg.ok and any(r.startswith("liveness-probe-never-ready: was passing, now fails") for r in reg.regressions)
     missing = cr.gate(CASES, {"auto-ready-no-ready-condition": good("auto-ready-no-ready-condition")}, base)
     assert not missing.ok and "not run" in missing.regressions[0]
     costly = cr.gate(CASES, {cid: good(cid, tokens=100_000) for cid in CASES}, base)
@@ -192,7 +195,7 @@ def test_cli_scores_a_real_run_file(tmp_path, capsys):
 def test_cli_all_passes_only_when_every_case_is_sound(tmp_path, capsys):
     assert cli.main(["preflight", "run", "--all"]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["sound"] == 9 and out["unsound"] == 0  # 6 Skyport + 2 parachute + 1 researcher
+    assert out["sound"] == 12 and out["unsound"] == 0  # 6 Skyport + 2 parachute + 1 researcher + 2 app-provisioner + 1 airframe-operator
     # a harness that says yes to a bad run is caught: make one case's bad run the good one
     import shutil
     d = tmp_path / "runs"
