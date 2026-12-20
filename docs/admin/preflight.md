@@ -83,8 +83,8 @@ or the workflow `preflight-live` (`.github/workflows/preflight-live.yaml`), **ma
 gh workflow run preflight-live.yaml --repo <owner>/autopilot -f ref=gateway-go-vX.Y.Z -f gateway_url=https://<gateway> -f on_behalf_of=user:<admin> [-f agents="app-provisioner researcher"] [-f runner=<label>]
 ```
 
-It sends each `agents/<name>.yaml` as the candidate document, read at `ref`, the release the gateway runs (run the script from a checkout
-of that tag), so the fingerprint scored is the live definition's
+It sends each `agents/<name>.yaml` as the candidate document, read at `ref`, the release the gateway runs (the workflow reads the tag's `agents/` and
+`preflight/cases/` as data and runs its own commit's script; by hand, pass `--agents-dir`/`--cases-dir` from that tag), so the fingerprint scored is the live definition's
 (`TestABundledDefinitionSentAsACandidateHasTheLiveFingerprint`). It prints a table per definition and case and exits 1 when a case fails,
 a launch is refused, the runs do not finish or the result was not kept. Redirects are not followed (the token would go with them). The token is a bearer token the gateway accepts from a delegate
 (`AUTOPILOT_DELEGATES`), read from the file before every request and never printed; `on-behalf-of` must be a platform admin or the agents' owner.
