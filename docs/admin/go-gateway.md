@@ -547,20 +547,26 @@ session.
   `next` is the last, smallest seq of a full page and goes back as `after`; it must be strictly smaller on every page. The gateway follows
   it to the end (at most 50 pages of 200, 10,000 outcome records). A cursor that is not a number, does not decrease or runs past the
   cap is "unknown", never a partial list.
-- **Is the session visible at all?** clearance-api scopes evidence per viewer and drops what the caller may not see with a `200` and no
+- **Is the session visible at all?** clearance-api scopes evidence per viewer and drops what the reader may not see with a `200` and no
   items, so an empty outcome list alone cannot tell "wrote nothing" from "cannot see". Before the outcomes the gateway reads one of
   the session's non-outcome records (`outcomes=exclude&limit=1`; `session.open` exists for every session it opened). None visible is
-  unknown, not empty: `503` `CORE-NOT-VISIBLE`. A Preflight candidate's records carry the candidate's run name (`pf-<agent>-<fingerprint>`),
-  which is not a definition clearance-api knows, so an owner-group member sees them only through the task they opened (or as an auditor):
-  **score as the person who started the run** (Tower does, for the person it names), or read as an auditor. This was read from
-  clearance-api's scope (`evidenceScope`: agent in the viewer's owner-group agents, app, or a task the viewer opened), not run live.
+  unknown, not empty: `503` `CORE-NOT-VISIBLE`. The reader is the gateway itself (below), which clearance-api must let read evidence
+  (`CLEARANCE_API_AUDITORS`); a gateway principal it does not know is refused (`403`, so `CORE-REFUSED`).
 - **One time budget.** All the reads of one score request (every page, session and case) share 30 s (`PreflightReadBudget`); past it the
   request is `503` `CORE-UNAVAILABLE`, not a timeout per page.
-- **Who it reads as.** The caller. The bearer token the person (or the delegate) presented to the score route is sent to clearance-api, and
-  for a delegate the person it named in `X-Hangar-On-Behalf-Of`, so clearance-api's own per-person scoping applies: a person reads the
-  outcomes of their runs, an agent's owner group the runs of its agents. The gateway never reads with an identity wider than the caller's.
+- **Who it reads as.** The gateway, with its own Clearance identity: the projected service-account token it already sends the core
+  (`CLEARANCE_CORE_TOKEN_FILE`, audience `clearance`, re-read on every score), and no `X-Hangar-On-Behalf-Of` header. The caller's bearer
+  token is never sent on: its audience is the gateway's (`autopilot`), and clearance-api accepts only its own audience and an on-behalf-of
+  header only from its own delegates, so forwarding it failed every score asked by a pipeline's service account (a glidepath
+  `preflight-` check) with `503`. Who may ask for a score is unchanged: the gateway authenticates the caller and checks that the person
+  may manage the agent (`mayManage`) before any read, and `AUTOPILOT_RUN_AUDIENCES` is not widened. What the gateway's wider read right
+  can reach through this route is narrowed by the gateway: only sessions it launched as Preflight runs of that agent (an id that is not
+  one is `404` before any read), one `session=<id>` query at a time, records of any other session dropped, and only the distinct paths
+  go into the score; no evidence record is returned. clearance-api must let the gateway's principal read evidence: list it in
+  `CLEARANCE_API_AUDITORS`. A gateway with no usable token (the file missing, empty, or not a token) sends nothing and answers `503`
+  `CORE-NO-IDENTITY`, with a message naming `CLEARANCE_CORE_TOKEN_FILE`; the run itself is not touched and nothing is recorded.
   `CLEARANCE_API_URL` is what sets the address (Python's `api` already reads it; the Go `serve` reads it too, optional, redirects not
-  followed, 10 s a request, 8 MiB an answer). The caller's bearer token goes to it, so `serve` needs an `https` URL unless
+  followed, 10 s a request, 8 MiB an answer). The gateway's token goes to it, so `serve` needs an `https` URL unless
   `CLEARANCE_API_ALLOW_HTTP=1` says plain http (the pattern of `GLIDEPATH_API_ALLOW_HTTP` and `BACKSTAGE_ALLOW_HTTP`: no host is special,
   and a warning is logged at start when it is on). The `api` process only names the URL in `/v1/contract` and sends no token, so it has no
   such rule and keeps accepting http.
@@ -572,7 +578,8 @@ session.
 - **When the paths cannot be read the score is refused, not made.** Fail closed was chosen over reporting a score with the paths marked
   unknown, because the score is one yes or no that the PR check and the ledger act on, and an empty list would pass the out-of-scope check
   vacuously. When clearance-api is unreachable or failing (a 5xx, a timeout, a cut answer) the route answers `503` `CORE-UNAVAILABLE`;
-  when none of the session's records is visible to the caller it answers `503` `CORE-NOT-VISIBLE`; when it refuses (a 4xx, an answer that is not an evidence page, a malformed cursor or path) or none is configured (`CLEARANCE_API_URL`
+  when none of the session's records is visible to the gateway it answers `503` `CORE-NOT-VISIBLE`; when the gateway has no Clearance
+  token of its own, `503` `CORE-NO-IDENTITY`; when it refuses (a 4xx, an answer that is not an evidence page, a malformed cursor or path) or none is configured (`CLEARANCE_API_URL`
   unset: the gateway logs a warning at start) it answers `503` `CORE-REFUSED`. The message says the paths are unknown. Nothing is written
   to the Preflight ledger, so the definition stays "not-run" until a score is made; the request is safe to repeat. A read-only case
   (`minPathsTouched: 0`, no `allowedPaths`) is no exception: a run that wrote something outside scope must still fail it. The read is made
@@ -642,8 +649,8 @@ session.
     their own (`WithoutCancel`, 10 s), not the caller's, which may have ended or been used up by the drain: a write that cannot be queued is lost.
   - Outcomes with no effect or no paths, other records, and delivered entries do not hold a score back. If the outbox cannot be read it is
     `503` `CORE-UNAVAILABLE`.
-  A caller clearance-api's scoping does not let see the session is refused (`CORE-NOT-VISIBLE`), as above; the route's own check
-  (`mayManage`) is wider than what clearance-api shows.
+  Who may score is the route's own check (`mayManage`); clearance-api's per-person scoping no longer applies to the read, which is the
+  gateway's, narrowed to the Preflight sessions of the agent being scored.
 
 Proof: `TestEffectPaths*` (`gateway/internal/core/outcomes_test.go`: records shaped as clearance-api serves them, pagination, no effects,
 every unknown), `TestScore*` (`gateway/internal/dispatch/preflight_paths_test.go`: a min-paths case that now passes, a write outside the

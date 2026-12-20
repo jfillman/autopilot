@@ -30,11 +30,12 @@ var PreflightCap = map[string]int64{"ttl_minutes": 10, "tool_calls": 60, "model_
 // PreflightTier is the highest tier a candidate may use.
 const PreflightTier = "T1"
 
-// EffectPaths reads the distinct paths the effects of a session's outcome records name, with the credentials the score was asked
-// with (the caller's bearer token and the person a delegate names). An empty list is "no effects"; an error is "unknown"
-// (core.OutcomeReader is the implementation: it returns a *core.PathsUnknown).
+// EffectPaths reads the distinct paths the effects of one session's outcome records name, with the gateway's own Clearance identity
+// (never the caller's credentials: the caller has been authorised by the gateway before, and the session is one the gateway launched
+// as a Preflight run of the agent). An empty list is "no effects"; an error is "unknown" (core.OutcomeReader is the implementation:
+// it returns a *core.PathsUnknown).
 type EffectPaths interface {
-	EffectPaths(ctx context.Context, session, token, onBehalfOf string) ([]string, error)
+	EffectPaths(ctx context.Context, session string) ([]string, error)
 }
 
 // PreflightReadBudget bounds all the reads of Clearance one score request makes (Gateway.PreflightBudget overrides it).

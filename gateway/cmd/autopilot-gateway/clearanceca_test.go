@@ -9,6 +9,7 @@ import (
 	"crypto/x509"
 	"crypto/x509/pkix"
 	"encoding/pem"
+	"errors"
 	"math/big"
 	"net"
 	"net/http"
@@ -23,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jfillman/autopilot/gateway/internal/core"
 	"github.com/jfillman/clearance/client"
 )
 
@@ -94,6 +96,10 @@ var fakeClearance = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request
 		_, _ = w.Write([]byte(`{"ok":true}`))
 		return
 	}
+	if r.Header.Get("Authorization") != "Bearer t" { // the gateway's own token (testToken), as clearance-api would insist
+		w.WriteHeader(http.StatusUnauthorized)
+		return
+	}
 	_, _ = w.Write([]byte(`{"items":[{"session":"s-1","effect":{"paths":["apps/demo/values.yaml"]}}],"next":null}`))
 })
 
@@ -125,13 +131,13 @@ func callCore(t *testing.T, cfg *config) (errs [2]error) {
 // callAPI reads a session's paths through the reader serve builds for clearance-api.
 func callAPI(t *testing.T, cfg *config) ([]string, error) {
 	t.Helper()
-	r, err := outcomeReader(cfg, "")
+	r, err := outcomeReader(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-	return r.EffectPaths(ctx, "s-1", "bearer-token", "")
+	return r.EffectPaths(ctx, "s-1")
 }
 
 // The core's URL and the API's URL are served over https with a certificate from a CA the system roots do not hold: each call is
@@ -192,7 +198,7 @@ func TestClearanceCAFileUnsetChangesNothing(t *testing.T) {
 	if cfg.clearanceCAFile != "" || coreOptions(cfg, false).CAFile != "" || coreOptions(cfg, true).CAFile != "" {
 		t.Error("an unset CLEARANCE_CA_FILE reached a client option")
 	}
-	if r, err := outcomeReader(cfg, ""); err != nil || r.HTTP != nil {
+	if r, err := outcomeReader(cfg); err != nil || r.HTTP != nil {
 		t.Errorf("an unset CLEARANCE_CA_FILE replaced the API reader's client: %v, %v", r.HTTP, err)
 	}
 }
@@ -339,5 +345,41 @@ func TestClearanceCAFileStartupErrors(t *testing.T) {
 	}
 	if _, err := apiConfigFromEnv(envOf(apiBase(nil))); err != nil {
 		t.Errorf("api with the variable unset: %v", err)
+	}
+}
+
+// The reader serve builds for clearance-api reads as the gateway: the token in CLEARANCE_CORE_TOKEN_FILE (re-read on each read), no
+// on-behalf-of header. With no file there, a read is refused before anything is sent.
+func TestOutcomeReaderUsesTheGatewaysOwnCoreToken(t *testing.T) {
+	var auth, obo string
+	hits := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits++
+		auth, obo = r.Header.Get("Authorization"), r.Header.Get("X-Hangar-On-Behalf-Of")
+		_, _ = w.Write([]byte(`{"items":[{"session":"s-1"}],"next":null}`))
+	}))
+	defer srv.Close()
+	tok := filepath.Join(t.TempDir(), "clearance")
+	if err := os.WriteFile(tok, []byte("gateway-identity\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	cfg, err := configFromEnv(envOf(base(map[string]string{"CLEARANCE_API_URL": srv.URL, "CLEARANCE_API_ALLOW_HTTP": "1", "CLEARANCE_CORE_TOKEN_FILE": tok})))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := callAPI(t, cfg); err != nil {
+		t.Fatal(err)
+	}
+	if auth != "Bearer gateway-identity" || obo != "" {
+		t.Fatalf("Authorization %q, on-behalf-of %q", auth, obo)
+	}
+	if err := os.Remove(tok); err != nil {
+		t.Fatal(err)
+	}
+	n := hits
+	_, err = callAPI(t, cfg)
+	var pu *core.PathsUnknown
+	if !errors.As(err, &pu) || pu.Rule() != core.NoIdentityRule || hits != n {
+		t.Fatalf("no token file: %v (%d new requests)", err, hits-n)
 	}
 }

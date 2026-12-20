@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/jfillman/autopilot/gateway/internal/core"
+	"github.com/jfillman/clearance/client"
 )
 
 // The records are shaped as clearance-api serves them (GET /v1/evidence, EvidencePage {items, next}; a record as the core wrote it:
@@ -63,7 +64,7 @@ func serve(t *testing.T, answer func(r *http.Request) (int, string)) (*core.Outc
 	f := &apiFake{answer: answer}
 	srv := httptest.NewServer(f)
 	t.Cleanup(srv.Close)
-	return &core.OutcomeReader{BaseURL: srv.URL + "/"}, f
+	return &core.OutcomeReader{BaseURL: srv.URL + "/", Token: client.StaticToken("gw-tok")}, f
 }
 
 func TestEffectPathsReadsTheSessionsOutcomesAndDedupes(t *testing.T) {
@@ -74,7 +75,7 @@ func TestEffectPathsReadsTheSessionsOutcomesAndDedupes(t *testing.T) {
 			outcome(9, "s-1", "catalog.read", `null`), // an outcome with no effect (a read)
 			outcome(11, "s-OTHER", "repo.pr.open", `{"repo":"x/y","pr":1,"paths":["not/mine.yaml"]}`))
 	})
-	got, err := r.EffectPaths(context.Background(), "s-1", "tok", "user:alice")
+	got, err := r.EffectPaths(context.Background(), "s-1")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -90,8 +91,10 @@ func TestEffectPathsReadsTheSessionsOutcomesAndDedupes(t *testing.T) {
 		rq.URL.Query().Has("after") {
 		t.Fatalf("%s", rq.URL)
 	}
-	if rq.Header.Get("Authorization") != "Bearer tok" || rq.Header.Get("X-Hangar-On-Behalf-Of") != "user:alice" {
-		t.Fatalf("the caller's own credentials are what is sent: %v", rq.Header)
+	for _, q := range f.reqs {
+		if q.Header.Get("Authorization") != "Bearer gw-tok" || q.Header.Get("X-Hangar-On-Behalf-Of") != "" {
+			t.Fatalf("the gateway's own token, and no on-behalf-of, is what is sent: %v", q.Header)
+		}
 	}
 }
 
@@ -99,7 +102,7 @@ func TestEffectPathsNoEffectsIsAnEmptyListNotAnError(t *testing.T) {
 	for name, body := range map[string]string{"no records": page("null"),
 		"only reads": page("null", outcome(5, "s-1", "catalog.read", `null`), outcome(7, "s-1", "model.call", `{}`))} {
 		r, _ := serve(t, func(*http.Request) (int, string) { return 200, body })
-		got, err := r.EffectPaths(context.Background(), "s-1", "tok", "")
+		got, err := r.EffectPaths(context.Background(), "s-1")
 		if err != nil || len(got) != 0 {
 			t.Fatalf("%s: %v %v", name, got, err)
 		}
@@ -119,7 +122,7 @@ func TestEffectPathsFollowsThePagination(t *testing.T) {
 		}
 		return 400, `{"error":"after is a seq"}`
 	})
-	got, err := r.EffectPaths(context.Background(), "s-1", "tok", "")
+	got, err := r.EffectPaths(context.Background(), "s-1")
 	if err != nil || strings.Join(got, ",") != "a.yaml,b.yaml,c.yaml,d.yaml,e.yaml" {
 		t.Fatalf("%v %v", got, err)
 	}
@@ -160,7 +163,7 @@ func TestEffectPathsUnknownIsAnErrorNeverAnEmptyList(t *testing.T) {
 	}
 	for name, c := range cases {
 		r, _ := serve(t, c.answer)
-		got, err := r.EffectPaths(ctx, "s-1", "tok", "")
+		got, err := r.EffectPaths(ctx, "s-1")
 		var pu *core.PathsUnknown
 		if !errors.As(err, &pu) || got != nil || pu.Refused != c.refused {
 			t.Errorf("%s: %v %v", name, got, err)
@@ -174,24 +177,47 @@ func TestEffectPathsUnknownIsAnErrorNeverAnEmptyList(t *testing.T) {
 	srv := httptest.NewServer(http.NotFoundHandler())
 	url := srv.URL
 	srv.Close()
-	if got, err := (&core.OutcomeReader{BaseURL: url}).EffectPaths(ctx, "s-1", "tok", ""); err == nil || got != nil || err.(*core.PathsUnknown).Rule() != core.OutageRule {
+	if got, err := (&core.OutcomeReader{BaseURL: url, Token: client.StaticToken("gw-tok")}).EffectPaths(ctx, "s-1"); err == nil || got != nil || err.(*core.PathsUnknown).Rule() != core.OutageRule {
 		t.Errorf("unreachable: %v %v", got, err)
 	}
 	// not configured, no session, unusable credentials
 	for name, rd := range map[string]*core.OutcomeReader{"no API": {}, "nil reader": nil} {
-		if got, err := rd.EffectPaths(ctx, "s-1", "tok", ""); err == nil || got != nil {
+		if got, err := rd.EffectPaths(ctx, "s-1"); err == nil || got != nil {
 			t.Errorf("%s: %v %v", name, got, err)
 		}
 	}
 	r, f := serve(t, func(*http.Request) (int, string) { return 200, page("null") })
-	for name, a := range map[string][3]string{"no session": {"", "tok", ""}, "no token": {"s", "", ""}, "a token with a newline": {"s", "a\nb", ""},
-		"a person with a newline": {"s", "tok", "user:a\r\nX: y"}} {
-		if got, err := r.EffectPaths(ctx, a[0], a[1], a[2]); err == nil || got != nil {
+	if got, err := r.EffectPaths(ctx, ""); err == nil || got != nil {
+		t.Errorf("no session: %v %v", got, err)
+	}
+	// no identity of the gateway's own: nothing is sent, and the error says so with its own rule
+	for name, src := range map[string]client.TokenSource{"no source": nil, "empty": client.StaticToken(""), "a newline": client.StaticToken("a\nb"),
+		"a space": client.StaticToken("a b"), "a failing source": client.TokenFunc(func(context.Context) (string, error) { return "", errors.New("no file") })} {
+		r.Token = src
+		got, err := r.EffectPaths(ctx, "s-1")
+		var pu *core.PathsUnknown
+		if !errors.As(err, &pu) || got != nil || !pu.NoIdentity || pu.Rule() != core.NoIdentityRule || !strings.Contains(pu.Msg, "CLEARANCE_CORE_TOKEN_FILE") {
 			t.Errorf("%s: %v %v", name, got, err)
 		}
 	}
 	if len(f.reqs) != 0 {
 		t.Fatal("a request was made without usable arguments")
+	}
+}
+
+// The token source is asked on every read (a projected token rotates in place): a token that changes between two scores is sent as it
+// is at the time.
+func TestEffectPathsAsksForTheGatewaysTokenEachTime(t *testing.T) {
+	r, f := serve(t, func(*http.Request) (int, string) { return 200, page("null") })
+	n := 0
+	r.Token = client.TokenFunc(func(context.Context) (string, error) { n++; return fmt.Sprintf("gw-%d", n), nil })
+	for i := 0; i < 2; i++ {
+		if _, err := r.EffectPaths(context.Background(), "s-1"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := f.reqs[len(f.reqs)-1].Header.Get("Authorization"); got != "Bearer gw-2" {
+		t.Fatalf("%q", got)
 	}
 }
 
@@ -201,7 +227,7 @@ func TestEffectPathsStopsAtThePageCap(t *testing.T) {
 		n++
 		return 200, page(fmt.Sprint(100000-n*10), outcome(100000-n*10, "s-1", "repo.pr.update", fmt.Sprintf(`{"paths":["f%d.yaml"]}`, n)))
 	})
-	got, err := r.EffectPaths(context.Background(), "s-1", "tok", "")
+	got, err := r.EffectPaths(context.Background(), "s-1")
 	var pu *core.PathsUnknown
 	if !errors.As(err, &pu) || got != nil || n != core.OutcomeMaxPages { // (the probe is answered by the fake, not counted)
 		t.Fatalf("%d pages: %v %v", n, got, err)
@@ -213,7 +239,7 @@ func TestEffectPathsStopsAtThePageCap(t *testing.T) {
 func TestEffectPathsNothingVisibleIsUnknownNotEmpty(t *testing.T) {
 	r, f := serve(t, func(*http.Request) (int, string) { return 200, page("null") })
 	f.probe = func(*http.Request) (int, string) { return 200, page("null") }
-	got, err := r.EffectPaths(context.Background(), "s-1", "tok", "user:bob")
+	got, err := r.EffectPaths(context.Background(), "s-1")
 	var pu *core.PathsUnknown
 	if !errors.As(err, &pu) || got != nil || !pu.NotVisible || pu.Rule() != core.NotVisibleRule {
 		t.Fatalf("%v %v", got, err)
@@ -225,7 +251,7 @@ func TestEffectPathsNothingVisibleIsUnknownNotEmpty(t *testing.T) {
 	for name, pr := range map[string]func(*http.Request) (int, string){"not a page": func(*http.Request) (int, string) { return 200, `{}` },
 		"refused": func(*http.Request) (int, string) { return 403, `{}` }} {
 		f.probe = pr
-		if got, err := r.EffectPaths(context.Background(), "s-1", "tok", ""); err == nil || got != nil {
+		if got, err := r.EffectPaths(context.Background(), "s-1"); err == nil || got != nil {
 			t.Errorf("%s: %v %v", name, got, err)
 		}
 	}

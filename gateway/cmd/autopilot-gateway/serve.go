@@ -523,9 +523,9 @@ func serve(_ []string) int {
 	g.PreflightLedger = &dispatch.PreflightLedger{Store: pgstate.NewPreflightResults(st), Log: log}
 	if cfg.clearanceAPIURL != "" {
 		if cfg.clearanceAPIAllowHTTP && strings.HasPrefix(cfg.clearanceAPIURL, "http://") {
-			log.Warn("Preflight reads Clearance over plain http (CLEARANCE_API_ALLOW_HTTP): the caller's bearer token crosses the network unencrypted")
+			log.Warn("Preflight reads Clearance over plain http (CLEARANCE_API_ALLOW_HTTP): the gateway's own Clearance token crosses the network unencrypted")
 		}
-		if g.Effects, err = outcomeReader(cfg, mcpserver.OnBehalfOfHeader); err != nil {
+		if g.Effects, err = outcomeReader(cfg); err != nil {
 			log.Error("clearance api client: " + err.Error())
 			return 2
 		}
