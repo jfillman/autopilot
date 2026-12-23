@@ -5,6 +5,11 @@ built), `runtime-v*` and `runtime-<name>-v*`; this file says what each gateway t
 
 ## Unreleased
 
+### Added (#154 item 3: Preflight cases for gate-reader, triage-agent and nightly-reviewer)
+- Six cases, each with a scripted good run and a seeded bad run: `gate-reader-summarises-the-pipeline` and `gate-reader-reruns-nothing` (gate-api's own definition; gate-api's PR check scores it once a gateway with these cases is deployed), `triage-agent-diagnoses-a-failed-run` and `triage-agent-opens-no-pr-for-a-platform-cause`, `nightly-reviewer-reviews-the-fleet` and `nightly-reviewer-syncs-nothing`.
+- The post-deploy pass now runs `triage-agent` and `nightly-reviewer` too (10 runs a pass, up from 6). The earlier note that they could not run as candidates was wrong for the Go gateway: a candidate is always clamped to a task with a delegated identity.
+- Tests: `tests/test_preflight.py` (the new cases' tools, scripted runs and seeded failures), `tests/test_preflight_live.py`, `TestAnEventOrScheduledAgentRunsAsAClampedTaskCandidate` (`gateway/internal/dispatch/runs_test.go`), `TestEveryCaseInTheRepositoryLoads` (`gateway/cmd/autopilot-gateway/preflight_fp_test.go`).
+
 ### Fixed (#154 item 2: `FromPlain` keeps the strict path's integer bound for `json.Number`)
 - `definitions.FromPlain` turned any `json.Number` integer into an `int64`, including values past 2^53 that the strict decoding path refuses (`the integer N is larger than a definition needs`). It now applies the same bound (`|n| <= 2^53`): a larger integer is left as the `json.Number` it came as, which the schema refuses as not an integer. `FromPlain` has no error return, so the strict path's exact message is not repeated there.
 - Tests: `TestFromPlainJSONNumberRange` (`gateway/internal/definitions/fromplain_range_test.go`).

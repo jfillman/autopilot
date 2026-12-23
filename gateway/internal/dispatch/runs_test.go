@@ -1130,6 +1130,63 @@ func TestCandidateRefusesUntilTheDefinitionSchemaIsCarried(t *testing.T) {
 	}
 }
 
+// An event or a scheduled agent with a workload identity runs as a candidate too: ClampCandidate makes every candidate a task with a
+// delegated identity and no service account, so a person's Preflight run of triage-agent or nightly-reviewer passes runAgentAs's
+// kind check (R001 is for a live event or scheduled agent run by hand), and the tools that cost GitHub calls are dropped.
+func TestAnEventOrScheduledAgentRunsAsAClampedTaskCandidate(t *testing.T) {
+	r := newRunRig(t)
+	oc := newOwnerCore(r)
+	r.fc.Decide = func(req *client.EvaluationRequest) client.EvaluationResult {
+		if req.Action.Name != "session.open" {
+			return oc.decide(req)
+		}
+		id := "d-open"
+		d := req.Context.Agent
+		g := &client.Grant{Session: req.Context.NewSessionID, TaskID: "t-" + req.Context.NewSessionID[2:], Principal: req.Subject.ID, Agent: d.Name, Limits: d.Limits, ExpiresAt: req.Context.Now.Add(time.Duration(d.Limits.TTLMinutes) * time.Minute)}
+		return client.EvaluationResult{Decision: true, DecisionID: &id, Record: &client.RecordRef{Seq: 1, Hash: "h"}, Context: client.DecisionContext{Message: "allowed", Grant: g}}
+	}
+	r.g.CandidateParse = func(doc any) (*definitions.Definition, error) {
+		d := *r.g.Defs[doc.(map[string]any)["name"].(string)]
+		return &d, nil
+	}
+	r.g.Fingerprint = func(*definitions.Definition) string { return "abcdef0123456789" }
+	r.g.RuntimeImages = []string{"ghcr.io/jfillman/*"}
+	for _, agent := range []string{"triage-agent", "nightly-reviewer"} {
+		live := r.g.Defs[agent]
+		if live == nil || live.Kind == "task" || live.IdentityType != "workload" {
+			t.Fatalf("%s: the bundled definition is not a workload event or scheduled agent: %+v", agent, live)
+		}
+		cand, _, err := r.g.Candidate(agent, map[string]any{"name": agent}, nil)
+		if err != nil {
+			t.Fatalf("%s: %v", agent, err)
+		}
+		if cand.Kind != "task" || cand.IdentityType != "delegated" || cand.ServiceAccount != nil || cand.Limits.GithubCalls != 0 || cand.Limits.OpenPRs != 0 {
+			t.Errorf("%s: %+v", agent, cand)
+		}
+		for _, tool := range cand.Limits.Tools {
+			if tool == "repo.pr.open" || tool == "repo.file.get" {
+				t.Errorf("%s: the candidate keeps %s, which costs GitHub calls", agent, tool)
+			}
+		}
+		if live.Kind == "task" || live.IdentityType != "workload" {
+			t.Errorf("%s: clamping changed the live definition", agent)
+		}
+		text := "a Preflight case's input"
+		view, err := r.g.RunAgentAs(context.Background(), "user:root", "", agent, cand, "abcdef0123456789", &text)
+		if err != nil {
+			t.Fatalf("%s: the clamped candidate did not launch: %v", agent, err)
+		}
+		if a, _, _, ok := r.g.CandidateRun(view["session"].(string)); !ok || a != agent {
+			t.Errorf("%s: the candidate run is not remembered for scoring", agent)
+		}
+	}
+	// the live definition, run by hand, is still refused
+	text := "x"
+	if _, err := r.g.RunAgentAs(context.Background(), "user:root", "", "triage-agent", r.g.Defs["triage-agent"], "", &text); asCtl(err) == nil || asCtl(err).Rule != "R001" {
+		t.Errorf("%v", err)
+	}
+}
+
 func TestRunAgentAsOpensTheSessionAsThePersonAndLaunchesIt(t *testing.T) {
 	r := newRunRig(t)
 	oc := newOwnerCore(r)

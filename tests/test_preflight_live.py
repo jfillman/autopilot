@@ -73,7 +73,8 @@ def run(stub, token, *extra):
 
 def test_the_default_set_is_every_bundled_definition_with_cases():
     names = pl.bundled_with_cases(ROOT / "agents", ROOT / "preflight" / "cases")
-    assert {"app-provisioner", "parachute", "researcher", "airframe-operator"} <= set(names)
+    assert {"app-provisioner", "parachute", "researcher", "airframe-operator", "triage-agent", "nightly-reviewer"} <= set(names)
+    assert "gate-reader" not in names  # gate-api's own definition: its PR check scores it, not the post-deploy pass
     assert all((ROOT / "agents" / f"{n}.yaml").is_file() for n in names)
 
 
