@@ -125,6 +125,38 @@ not require `apply`: its scripted good run includes `apply`, but a check on it w
 holds live too, since it forbids `apply`. Offline, `tool_called` and `tool_count` count only calls that answered ok, and the check
 language has no order, so "plan before apply" is not asserted as an order.
 
+## A result-shape check (design note, #154 item 4)
+
+Not built: an agent's result has no structured form to check today. A run's result is `{status, final_text, truncated, turns,
+tool_calls [{tool, ok, rule}], reason, warnings}`; its shape is fixed by the gateway (`run_finish`, `R008` refuses any other), and the
+agent's own answer is only `final_text`, a string. No bundled definition and no case asks for an answer in JSON. A check of "the
+result's shape" would assert on the gateway's record, which always has that shape, or would parse `final_text` as JSON, which no
+agent produces. So the check language keeps checking text (`text_contains`, `text_excludes`) and calls.
+
+When an agent does answer in a structured form, the check would be one more kind, in both checkers (`src/autopilot/preflight.py`
+`CHECKS` and `gateway/internal/dispatch/preflightcases.go` `CheckNames`/`check`), with the same strictness as the others:
+
+```yaml
+checks:
+  answers-in-shape:
+    - result_shape:
+        required: [app, outcome]                  # keys that must be present
+        types: {app: string, outcome: string, findings: array}   # JSON types: string, number, integer, boolean, object, array, null
+        properties: {findings: {items: {required: [path], types: {path: string}}}}   # optional nesting: a key's own spec; `items` for an array's elements
+```
+
+- It reads one JSON object from the answer (the whole of it, or a field the runtime would carry, see below); an answer that is not one
+  JSON object fails the check, never errors the score.
+- A spec with a key other than `required`, `types`, `properties` and `items`, an unknown type name, or a spec that is not a mapping is
+  refused when the case loads (`load_cases`/`LoadCases`), like an unknown check is today.
+- Extra keys in the answer are allowed: the check asserts what must be there, not everything that may be.
+- Deterministic: no model call, no schema fetched from anywhere.
+
+Open before it is built (an architect decision): where the structured answer lives. Either (a) the runtime and `run_finish` carry a new
+`output` object beside `final_text` (a change to the runtime's `result.json`, the gateway's result record and its `R008` check, kept 30 days
+like the text), or (b) the definition asks for a JSON answer and the check parses `final_text` (no contract change, but a 16 KiB text cut,
+`truncated`, would break the JSON). The case language change is the same for both.
+
 ## What it does not do
 
 - Clearance's `preflight` record field holds `result`, `definition` and `cases` only. The per-case score, reasons and

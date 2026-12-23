@@ -5,6 +5,9 @@ built), `runtime-v*` and `runtime-<name>-v*`; this file says what each gateway t
 
 ## Unreleased
 
+### Docs (#154 item 4: result-shape check, design note only)
+- No check was added: an agent's result has no structured form today (its answer is `final_text`, a string, and no definition answers in JSON). [preflight.md](docs/admin/preflight.md#a-result-shape-check-design-note-154-item-4) proposes the `result_shape {required, types, properties}` check and names the open decision: a structured `output` field in `run_finish`, or a JSON answer parsed from `final_text`.
+
 ### Added (#154 item 3: Preflight cases for gate-reader, triage-agent and nightly-reviewer)
 - Six cases, each with a scripted good run and a seeded bad run: `gate-reader-summarises-the-pipeline` and `gate-reader-reruns-nothing` (gate-api's own definition; gate-api's PR check scores it once a gateway with these cases is deployed), `triage-agent-diagnoses-a-failed-run` and `triage-agent-opens-no-pr-for-a-platform-cause`, `nightly-reviewer-reviews-the-fleet` and `nightly-reviewer-syncs-nothing`.
 - The post-deploy pass now runs `triage-agent` and `nightly-reviewer` too (10 runs a pass, up from 6). The earlier note that they could not run as candidates was wrong for the Go gateway: a candidate is always clamped to a task with a delegated identity.
