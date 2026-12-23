@@ -97,3 +97,54 @@ func TestMigrateAddsThePreflightTableToAnOlderDatabase(t *testing.T) {
 		t.Fatalf("the table is missing after migrate: %v %v", have, err)
 	}
 }
+
+// #154 item 1: an agent keeps its latest N rows by scored time; the row just written or answered survives even when it is the oldest;
+// another agent's rows are not touched; a row replaced in place does not grow the count.
+func TestThePreflightLedgerKeepsTheLatestRowsPerAgent(t *testing.T) {
+	dsn := scratch(t)
+	ctx := context.Background()
+	st, err := pgstate.Open(ctx, dsn, 3)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer st.Close(ctx)
+	store := pgstate.NewPreflightResults(st).WithKeep(3)
+	t0 := time.Now().UTC().Truncate(time.Second)
+	put := func(agent, fp string, at time.Time) {
+		t.Helper()
+		row, err := store.PutPreflight(ctx, agent, fp, dispatch.PreflightRow{Result: "pass", Cases: 1}, at)
+		if err != nil || row == nil {
+			t.Fatalf("put %s/%s: %v", agent, fp, err)
+		}
+	}
+	has := func(agent, fp string) bool {
+		t.Helper()
+		row, err := store.GetPreflight(ctx, agent, fp)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return row != nil
+	}
+	put("other", "o1", t0.Add(-time.Hour))
+	for i, fp := range []string{"f1", "f2", "f3", "f4", "f5"} {
+		put("researcher", fp, t0.Add(time.Duration(i)*time.Minute))
+	}
+	for fp, want := range map[string]bool{"f1": false, "f2": false, "f3": true, "f4": true, "f5": true} {
+		if has("researcher", fp) != want {
+			t.Fatalf("researcher/%s kept = %v, want %v", fp, !want, want)
+		}
+	}
+	if !has("other", "o1") {
+		t.Fatal("another agent's row was pruned")
+	}
+	// re-scoring a kept fingerprint replaces its row and prunes nothing
+	put("researcher", "f3", t0.Add(10*time.Minute))
+	if !has("researcher", "f4") || !has("researcher", "f5") || !has("researcher", "f3") {
+		t.Fatal("a re-score pruned a kept row")
+	}
+	// a score older than every kept row: its own row survives (the lookup it answers needs it) and the oldest other row goes
+	put("researcher", "old", t0.Add(-24*time.Hour))
+	if !has("researcher", "old") || has("researcher", "f4") || !has("researcher", "f3") || !has("researcher", "f5") {
+		t.Fatal("an old score: its own row must survive and the oldest other row (f4) go")
+	}
+}

@@ -65,7 +65,10 @@ The ledger is the gateway's table `gateway_preflight_results` (I-127; [gateway-d
 definition fingerprint (`dispatch.Fingerprint`: everything the loader reads from the file), with `pass` or `fail`, the number of cases and when it
 was scored. It survives a restart. A candidate's score is a row of its own fingerprint, so scoring a PR never takes the live definition's result
 away; when the PR merges and the gateway loads that file, its runs carry the candidate's result. A later score of the same fingerprint
-replaces an earlier one. A run record reads the row of the definition it runs:
+replaces an earlier one. **Retention:** each agent keeps its latest 50 rows (by scored time); writing a row deletes the agent's older ones
+beyond that, in the same transaction, never the row just written and never another agent's. `PREFLIGHT_KEEP_PER_AGENT` (serve; a whole number
+of at least 1, default 50; `0` and negative numbers are refused at start, so keeping every row is not offered) sets it. A definition that was
+scored and then pushed out by 50 newer fingerprints of the same agent (for example 50 PR candidates) is `not-run` again until it is scored again. A run record reads the row of the definition it runs:
 
 | The ledger has | The run records say |
 |---|---|

@@ -11,19 +11,42 @@ import (
 
 // PreflightResults is dispatch.PreflightStore on gateway_preflight_results: the latest Preflight result of each scored definition,
 // by agent name and the definition's fingerprint.
-type PreflightResults struct{ st *State }
+type PreflightResults struct {
+	st *State
+	// keep is how many rows of one agent are kept, the latest by scored_at (DefaultPreflightKeep when built by NewPreflightResults).
+	keep int
+}
 
-// NewPreflightResults returns the Preflight ledger's store on st.
-func NewPreflightResults(st *State) *PreflightResults { return &PreflightResults{st: st} }
+// DefaultPreflightKeep is the number of rows kept per agent when nothing sets it (PREFLIGHT_KEEP_PER_AGENT).
+const DefaultPreflightKeep = 50
+
+// NewPreflightResults returns the Preflight ledger's store on st, keeping the latest DefaultPreflightKeep rows of each agent.
+func NewPreflightResults(st *State) *PreflightResults {
+	return &PreflightResults{st: st, keep: DefaultPreflightKeep}
+}
+
+// WithKeep sets how many rows of one agent are kept; n must be at least 1 (a smaller n is ignored: the ledger never keeps nothing).
+func (p *PreflightResults) WithKeep(n int) *PreflightResults {
+	if n >= 1 {
+		p.keep = n
+	}
+	return p
+}
 
 var _ dispatch.PreflightStore = (*PreflightResults)(nil)
 
 // PutPreflight keeps a result and answers the row kept: one scored earlier than the result kept changes nothing, and the answer is the
-// kept row. One statement: the upsert's RETURNING gives the written row, and when the guard refused the write the kept row is read
-// in the same snapshot.
+// kept row. The upsert's RETURNING gives the written row, and when the guard refused the write the kept row is read in the same
+// snapshot. The agent's rows beyond the latest `keep` (by scored_at, then fingerprint) are deleted in the same transaction, never the row
+// of this (agent, fingerprint): the result just kept or answered is always there, and so is every other agent's.
 func (p *PreflightResults) PutPreflight(ctx context.Context, agent, fingerprint string, row dispatch.PreflightRow, at time.Time) (*dispatch.PreflightRow, error) {
 	var kept dispatch.PreflightRow
-	err := p.st.Pool.QueryRow(ctx, `WITH up AS (
+	tx, err := p.st.Pool.Begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback(ctx) //nolint:errcheck // a no-op after Commit
+	err = tx.QueryRow(ctx, `WITH up AS (
 		INSERT INTO gateway_preflight_results (agent, fingerprint, result, cases, scored_at) VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (agent, fingerprint) DO UPDATE SET result = EXCLUDED.result, cases = EXCLUDED.cases, scored_at = EXCLUDED.scored_at
 		WHERE gateway_preflight_results.scored_at <= EXCLUDED.scored_at
@@ -33,6 +56,18 @@ func (p *PreflightResults) PutPreflight(ctx context.Context, agent, fingerprint 
 		SELECT result, cases FROM gateway_preflight_results WHERE agent = $1 AND fingerprint = $2 AND NOT EXISTS (SELECT 1 FROM up)`,
 		agent, fingerprint, row.Result, row.Cases, at).Scan(&kept.Result, &kept.Cases)
 	if err != nil {
+		return nil, err
+	}
+	keep := p.keep
+	if keep < 1 {
+		keep = DefaultPreflightKeep
+	}
+	if _, err := tx.Exec(ctx, `DELETE FROM gateway_preflight_results d WHERE d.agent = $1 AND d.fingerprint <> $2 AND (d.agent, d.fingerprint) NOT IN (
+		SELECT agent, fingerprint FROM gateway_preflight_results WHERE agent = $1 ORDER BY scored_at DESC, fingerprint DESC LIMIT $3)`,
+		agent, fingerprint, keep); err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
 		return nil, err
 	}
 	return &kept, nil
