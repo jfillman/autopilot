@@ -100,7 +100,12 @@ func FromPlain(v any) any {
 	case json.Number:
 		// A request body is decoded with numbers kept as sent (mcpserver readBody): a candidate's `ttlMinutes: 15` arrives as
 		// json.Number("15"), which the schema would refuse as "not of type 'integer'" if it were passed on as it came.
+		// An integer past the strict path's bound (2^53, see decodeJSONValue) is not turned into an int64: FromPlain cannot return
+		// the strict path's error, so the value stays a json.Number, which the schema refuses as not an integer.
 		if n, err := strconv.ParseInt(string(x), 10, 64); err == nil {
+			if n > 1<<53 || n < -(1<<53) {
+				return v
+			}
 			return n
 		}
 		if f, err := strconv.ParseFloat(string(x), 64); err == nil {

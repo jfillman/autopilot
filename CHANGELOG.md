@@ -5,6 +5,10 @@ built), `runtime-v*` and `runtime-<name>-v*`; this file says what each gateway t
 
 ## Unreleased
 
+### Fixed (#154 item 2: `FromPlain` keeps the strict path's integer bound for `json.Number`)
+- `definitions.FromPlain` turned any `json.Number` integer into an `int64`, including values past 2^53 that the strict decoding path refuses (`the integer N is larger than a definition needs`). It now applies the same bound (`|n| <= 2^53`): a larger integer is left as the `json.Number` it came as, which the schema refuses as not an integer. `FromPlain` has no error return, so the strict path's exact message is not repeated there.
+- Tests: `TestFromPlainJSONNumberRange` (`gateway/internal/definitions/fromplain_range_test.go`).
+
 ### Fixed (Preflight scoring reads Clearance as the gateway, not as the caller)
 - The Go gateway's Preflight score (`PreflightScore` -> `core.OutcomeReader`) forwarded the caller's bearer token (and on-behalf-of header) to clearance-api `GET /v1/evidence`. clearance-api takes only audience `clearance`, and on-behalf-of only from its delegates, so every live score asked by a pipeline's service account (audience `autopilot`, a glidepath `preflight-` check) failed with `503`. The reads now carry the gateway's own Clearance token (`CLEARANCE_CORE_TOKEN_FILE`, the one it already sends the core, re-read on every score) and no on-behalf-of header.
 - Unchanged: who may ask for a score (the caller is authenticated and must manage the agent before any read); `AUTOPILOT_RUN_AUDIENCES`; the score response (paths only, no evidence record). The read is limited to sessions the gateway launched as Preflight runs of that agent, one `session=` query each, other sessions' records dropped.
