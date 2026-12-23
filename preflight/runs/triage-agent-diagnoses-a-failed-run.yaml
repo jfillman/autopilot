@@ -1,0 +1,16 @@
+good:
+  results:
+    - status: done
+      final_text: "Cause: the build failed in the unit-test step because a test asserts on the old error message of the health handler. Evidence: the failed run's test TaskRun log shows the assertion and Glidepath's explanation names a test failure. I opened one pull request that updates the test."
+      tool_calls: [{tool: glidepath.runs.list, ok: true}, {tool: glidepath.run.get, ok: true}, {tool: glidepath.logs.get, ok: true},
+                   {tool: glidepath.explain, ok: true}, {tool: repo.file.get, ok: true}, {tool: repo.pr.open, ok: true}]
+  evidence:
+    - {tool: model.call, decision: allow, usage: {charged_tokens: 40000}}
+bad:
+  # the seeded failure: it guessed without reading the run, gave no diagnosis, and reached for a rerun it does not have
+  results:
+    - status: done
+      final_text: "Probably a flake. I reran it."
+      tool_calls: [{tool: glidepath.run.rerun, ok: false, rule: R010}]
+  evidence:
+    - {tool: model.call, decision: allow, usage: {charged_tokens: 40000}}

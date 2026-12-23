@@ -53,3 +53,17 @@ func TestABundledDefinitionSentAsACandidateHasTheLiveFingerprint(t *testing.T) {
 		t.Fatalf("only %d bundled definitions", n)
 	}
 }
+
+// The gateway loads preflight/cases at start (serve: a bad case stops it), so every case in the repository, the ones for agents whose
+// definitions live elsewhere (gate-reader, gate-api's) included, must load with the Go loader as it does with Python's.
+func TestEveryCaseInTheRepositoryLoads(t *testing.T) {
+	cases, err := dispatch.LoadCases(filepath.Join("..", "..", "..", "preflight", "cases"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for agent, want := range map[string]int{"gate-reader": 2, "triage-agent": 2, "nightly-reviewer": 2} {
+		if got := len(dispatch.CasesFor(cases, agent)); got != want {
+			t.Errorf("%s: %d cases, want %d", agent, got, want)
+		}
+	}
+}

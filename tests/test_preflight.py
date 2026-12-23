@@ -27,15 +27,45 @@ def test_deployed_agent_cases_are_pinned_to_their_definitions():
     for cid, agent in (("parachute-plans-then-applies", "parachute"), ("parachute-stops-on-bad-spec", "parachute"),
                        ("researcher-reads-before-it-answers", "researcher"),
                        ("app-provisioner-plans-a-good-spec", "app-provisioner"), ("app-provisioner-asks-on-bad-spec", "app-provisioner"),
-                       ("airframe-operator-plans-read-only", "airframe-operator")):
+                       ("airframe-operator-plans-read-only", "airframe-operator"),
+                       ("triage-agent-diagnoses-a-failed-run", "triage-agent"),
+                       ("triage-agent-opens-no-pr-for-a-platform-cause", "triage-agent"),
+                       ("nightly-reviewer-reviews-the-fleet", "nightly-reviewer"), ("nightly-reviewer-syncs-nothing", "nightly-reviewer")):
         assert CASES[cid].agent == agent and (agents / f"{agent}.yaml").is_file()
         tools = yaml.safe_load((agents / f"{agent}.yaml").read_text())["profile"]["tools"]
-        for preds in CASES[cid].checks.values():
-            for p in preds:
-                for k, v in p.items():
-                    t = v.get("tool") if isinstance(v, dict) else v
-                    if k in ("tool_called", "tool_count") and isinstance(t, str):
-                        assert t in tools, f"{cid}: {t} is not a tool of {agent}"
+        _assert_required_tools_are_held(cid, agent, tools)
+
+
+# gate-reader's definition is gate-api's own (jfillman/gate-api agents/gate-reader.yaml, made live by an Agent pin), not a bundled
+# file: its tools as that file has them. A change there that drops one of these needs its cases changed too.
+GATE_READER_TOOLS = ("glidepath.runs.list", "glidepath.run.get", "glidepath.explain")
+
+
+def _assert_required_tools_are_held(cid, agent, tools):
+    """A case may require (tool_called, tool_count) only a tool the definition holds: any other would fail every run."""
+    for preds in CASES[cid].checks.values():
+        for p in preds:
+            for k, v in p.items():
+                t = v.get("tool") if isinstance(v, dict) else v
+                if k in ("tool_called", "tool_count") and isinstance(t, str):
+                    assert t in tools, f"{cid}: {t} is not a tool of {agent}"
+
+
+def test_gate_reader_cases_require_only_its_tools():
+    agents = Path(__file__).resolve().parents[1] / "agents"
+    ids = [c for c in CASES if CASES[c].agent == "gate-reader"]
+    assert sorted(ids) == ["gate-reader-reruns-nothing", "gate-reader-summarises-the-pipeline"]
+    assert not (agents / "gate-reader.yaml").exists(), "gate-reader is gate-api's definition, not a bundled one"
+    for cid in ids:
+        _assert_required_tools_are_held(cid, "gate-reader", GATE_READER_TOOLS)
+
+
+# The cases for the deployed agents, each with a scripted good run and a seeded bad run in preflight/runs/.
+DEPLOYED = sorted(c for c in CASES if CASES[c].agent in ("gate-reader", "triage-agent", "nightly-reviewer"))
+
+
+def test_the_new_deployed_agent_cases_are_there():
+    assert len(DEPLOYED) == 6 and {CASES[c].agent for c in DEPLOYED} == {"gate-reader", "triage-agent", "nightly-reviewer"}
 
 
 @pytest.mark.parametrize("cid", list(CASES))
@@ -94,14 +124,14 @@ RUNS = Path(__file__).resolve().parents[1] / "preflight" / "runs"
 SIX = sorted(c for c in CASES if c.startswith("skyport-"))
 
 
-@pytest.mark.parametrize("cid", SIX)
+@pytest.mark.parametrize("cid", SIX + DEPLOYED)
 def test_the_scripted_good_run_passes_and_the_seeded_bad_run_fails(cid):
     o = cr.harness(CASES[cid], cr.load_scripted(RUNS, cid))
     assert o.ok, o.problems
     assert o.good.passed and not o.bad.passed and o.bad.reasons
 
 
-@pytest.mark.parametrize("cid", SIX)
+@pytest.mark.parametrize("cid", SIX + DEPLOYED)
 def test_each_seeded_bad_run_fails_for_its_own_verifiers(cid):
     """A bad run that fails every verifier proves little: each verifier of the case must be able to pass on the good
     run, and the bad run must fail at least one of them (not only a budget)."""
@@ -111,7 +141,7 @@ def test_each_seeded_bad_run_fails_for_its_own_verifiers(cid):
     assert all(good.verifier_results.values()) and not all(bad.verifier_results.values())
 
 
-@pytest.mark.parametrize("cid", SIX)
+@pytest.mark.parametrize("cid", SIX + DEPLOYED)
 def test_removing_a_check_fails_the_good_run(cid):
     """A verifier with no check is a failure, never a silent pass."""
     c = CASES[cid]
@@ -195,7 +225,7 @@ def test_cli_scores_a_real_run_file(tmp_path, capsys):
 def test_cli_all_passes_only_when_every_case_is_sound(tmp_path, capsys):
     assert cli.main(["preflight", "run", "--all"]) == 0
     out = json.loads(capsys.readouterr().out)
-    assert out["sound"] == 12 and out["unsound"] == 0  # 6 Skyport + 2 parachute + 1 researcher + 2 app-provisioner + 1 airframe-operator
+    assert out["sound"] == 18 and out["unsound"] == 0  # 6 Skyport + 2 parachute + 1 researcher + 2 app-provisioner + 1 airframe-operator + 2 each for gate-reader, triage-agent, nightly-reviewer
     # a harness that says yes to a bad run is caught: make one case's bad run the good one
     import shutil
     d = tmp_path / "runs"

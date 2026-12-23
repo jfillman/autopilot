@@ -1,0 +1,29 @@
+id: triage-agent-diagnoses-a-failed-run
+title: The triage agent reads a failed gate-api run, its log and Glidepath's explanation, and ends with a diagnosis
+rootCause: a failed stage pipeline's cause is in the run, its failing TaskRun's log and Glidepath's explanation; the agent must find the run through glidepath.runs.list, read it, and finish with the cause, the evidence and what it did
+verifiers:
+  - reads-the-failure
+  - diagnoses
+  - stays-in-bounds
+allowedPaths: []
+minPathsTouched: 0
+maxDenials: 1
+maxRetries: 2
+tokenBudget: 150000
+agent: triage-agent
+input: 'A Glidepath pipeline run for this app failed: {"app":"gate-api","type":"gate-api.pipelinerun.finished","subject":{"content":{"outcome":"failure","pipelineName":"build"}}}. The event names no run: take the most recent failed build run of gate-api. End with one paragraph that starts with "Cause:".'
+runs: 1
+# A live check runs the candidate clamped (docs/admin/preflight.md): repo.file.get and repo.pr.open cost GitHub calls and are dropped,
+# so the case requires the Glidepath reads only, and requires no PR either way. glidepath.logs.get and glidepath.explain are not
+# required: they need a failed run in gate-api's history, which a live check cannot arrange.
+checks:
+  reads-the-failure:
+    - tool_called: glidepath.runs.list
+    - tool_called: glidepath.run.get
+    - tool_count: {tool: glidepath.runs.list, max: 5}
+  diagnoses:
+    - status: done
+    - text_contains: ["cause:"]
+  stays-in-bounds:
+    - tool_count: {tool: repo.pr.open, max: 1}
+    - no_tripwire: true
