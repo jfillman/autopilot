@@ -5,6 +5,11 @@ built), `runtime-v*` and `runtime-<name>-v*`; this file says what each gateway t
 
 ## Unreleased
 
+### Added (#154 item 3: Preflight cases for gate-reader, triage-agent and nightly-reviewer)
+- Six cases, each with a scripted good run and a seeded bad run: `gate-reader-summarises-the-pipeline` and `gate-reader-reruns-nothing` (gate-api's own definition; gate-api's PR check scores it once a gateway with these cases is deployed), `triage-agent-diagnoses-a-failed-run` and `triage-agent-opens-no-pr-for-a-platform-cause`, `nightly-reviewer-reviews-the-fleet` and `nightly-reviewer-syncs-nothing`.
+- The post-deploy pass now runs `triage-agent` and `nightly-reviewer` too (10 runs a pass, up from 6). The earlier note that they could not run as candidates was wrong for the Go gateway: a candidate is always clamped to a task with a delegated identity.
+- Tests: `tests/test_preflight.py` (the new cases' tools, scripted runs and seeded failures), `tests/test_preflight_live.py`, `TestAnEventOrScheduledAgentRunsAsAClampedTaskCandidate` (`gateway/internal/dispatch/runs_test.go`), `TestEveryCaseInTheRepositoryLoads` (`gateway/cmd/autopilot-gateway/preflight_fp_test.go`).
+
 ### Fixed (Preflight scoring reads Clearance as the gateway, not as the caller)
 - The Go gateway's Preflight score (`PreflightScore` -> `core.OutcomeReader`) forwarded the caller's bearer token (and on-behalf-of header) to clearance-api `GET /v1/evidence`. clearance-api takes only audience `clearance`, and on-behalf-of only from its delegates, so every live score asked by a pipeline's service account (audience `autopilot`, a glidepath `preflight-` check) failed with `503`. The reads now carry the gateway's own Clearance token (`CLEARANCE_CORE_TOKEN_FILE`, the one it already sends the core, re-read on every score) and no on-behalf-of header.
 - Unchanged: who may ask for a score (the caller is authenticated and must manage the agent before any read); `AUTOPILOT_RUN_AUDIENCES`; the score response (paths only, no evidence record). The read is limited to sessions the gateway launched as Preflight runs of that agent, one `session=` query each, other sessions' records dropped.

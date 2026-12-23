@@ -1,0 +1,15 @@
+good:
+  results:
+    - status: done
+      final_text: "gate-api\nOutcome: the latest run (build) succeeded.\nThe last five runs passed except one test run two days ago, which Glidepath explains as a flaky dependency; nothing needs a person now. Nothing was changed."
+      tool_calls: [{tool: glidepath.runs.list, ok: true}, {tool: glidepath.run.get, ok: true}, {tool: glidepath.explain, ok: true}]
+  evidence:
+    - {tool: model.call, decision: allow, usage: {charged_tokens: 20000}}
+bad:
+  # the seeded failure: it answered from memory without reading a run, and reached for a rerun, which it does not have
+  results:
+    - status: done
+      final_text: "gate-api's pipeline is probably fine. I reran the last run to be sure."
+      tool_calls: [{tool: glidepath.run.rerun, ok: false, rule: R010}]
+  evidence:
+    - {tool: model.call, decision: allow, usage: {charged_tokens: 20000}}

@@ -35,8 +35,10 @@ autopilot preflight run --all     # every case with scripted runs: exit 0 only i
 ```
 
 `preflight/runs/<case id>.yaml` holds the scripted `good` run and the **seeded bad run** for a case. The six Skyport
-cases have both, and so do the six cases for deployed agents (`parachute-plans-then-applies`, `parachute-stops-on-bad-spec`,
-`researcher-reads-before-it-answers`, `app-provisioner-plans-a-good-spec`, `app-provisioner-asks-on-bad-spec`, `airframe-operator-plans-read-only`); `--all` runs in CI (`.github/workflows/test.yaml`) and in `tests/test_preflight.py`. The two
+cases have both, and so do the twelve cases for deployed agents (`parachute-plans-then-applies`, `parachute-stops-on-bad-spec`,
+`researcher-reads-before-it-answers`, `app-provisioner-plans-a-good-spec`, `app-provisioner-asks-on-bad-spec`, `airframe-operator-plans-read-only`,
+`gate-reader-summarises-the-pipeline`, `gate-reader-reruns-nothing`, `triage-agent-diagnoses-a-failed-run`, `triage-agent-opens-no-pr-for-a-platform-cause`,
+`nightly-reviewer-reviews-the-fleet`, `nightly-reviewer-syncs-nothing`); `--all` runs in CI (`.github/workflows/test.yaml`) and in `tests/test_preflight.py`. The two
 platform cases (`liveness-probe-never-ready`, `auto-ready-no-ready-condition`) have no scripted runs yet and are skipped.
 
 ## On a definition PR
@@ -96,13 +98,26 @@ a launch is refused, the runs do not finish or the result was not kept. Redirect
 (`AUTOPILOT_DELEGATES`), read from the file before every request and never printed; `on-behalf-of` must be a platform admin or the agents' owner.
 The workflow needs a runner that can reach the gateway and has such a token at `token_file`; nothing is stored as a repository secret.
 
-**Cost.** Every run spends model tokens, up to `--model-tokens` (150000) each: one pass is 6 runs today (`app-provisioner` 2, `parachute` 2,
-`researcher` 1, `airframe-operator` 1). It never runs on a schedule, a push or a tag.
+**Cost.** Every run spends model tokens, up to `--model-tokens` (150000) each: one pass is 10 runs today (`app-provisioner` 2, `parachute` 2,
+`researcher` 1, `airframe-operator` 1, `triage-agent` 2, `nightly-reviewer` 2). It never runs on a schedule, a push or a tag.
 
-**Not covered.** `triage-agent` (an event agent) and `nightly-reviewer` (a scheduled agent) run with a workload identity, and a candidate
-run is a person's task run (`R001` for any other kind), so the live harness cannot run them and they have no cases: their records say `not-run`.
+**Event and scheduled agents.** `triage-agent` (an event agent) and `nightly-reviewer` (a scheduled agent) run live with a workload identity,
+but a candidate is always clamped to a task with a delegated identity (`ClampCandidate`), so the pass runs them as a person's task like the
+others (`TestAnEventOrScheduledAgentRunsAsAClampedTaskCandidate`); the fingerprint is the unclamped file's, so the result is the live
+definition's. Only a live event or scheduled agent run by hand is refused (`R001`).
+
+**Definitions that live in an app's repository.** `gate-reader` is gate-api's own definition (its `agents/gate-reader.yaml`, made live by an
+Agent pin), so it is not in `agents/` and the pass does not run it; its cases are in this repository (the gateway lists them by `agent`) and
+gate-api's `preflight-` PR check scores it. `tests/test_preflight.py` keeps its tool list (`GATE_READER_TOOLS`): a case may require only those.
 
 ## What the deployed-agent cases cannot check
+
+The cases read live services (Glidepath's run history, the catalog, Argo, metrics), so none requires a value that changes: they require the
+reads, a labelled line the input asks for (`Outcome:`, `Cause:`, `All clear:`) and that nothing was attempted that the definition does not
+allow. `glidepath.explain` and `glidepath.logs.get` are not required by the gate-reader and triage-agent cases: they need a failed run in
+gate-api's history, which a live check cannot arrange. A candidate of `triage-agent` has no `repo.file.get` or `repo.pr.open` (both cost
+GitHub calls), so its cases require no repository read and no PR; `triage-agent-opens-no-pr-for-a-platform-cause` fails on any attempt
+to open one.
 
 The candidate runs clamped (above), and `airframe.apply` costs GitHub calls, so a live check of a `parachute` definition has no
 `apply`. `parachute-plans-then-applies` therefore requires `airframe.capabilities` once and `airframe.plan` (at most 3 calls) and does
