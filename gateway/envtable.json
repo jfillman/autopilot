@@ -671,7 +671,7 @@
    "go": "serve",
    "class": "new",
    "example": "50",
-   "note": "Preflight ledger rows kept per agent, the latest by scored time (default 50; a whole number of at least 1, else serve refuses to start). See [preflight.md](preflight.md#the-ledger)."
+   "note": "Preflight ledger rows kept per agent, the latest by scored time and always the loaded definition's (default 50; a whole number of at least 1, else serve refuses to start). See [preflight.md](preflight.md#the-ledger)."
   },
   {
    "name": "BACKSTAGE_ALLOW_HTTP",

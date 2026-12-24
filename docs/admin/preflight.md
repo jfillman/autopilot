@@ -65,10 +65,15 @@ The ledger is the gateway's table `gateway_preflight_results` (I-127; [gateway-d
 definition fingerprint (`dispatch.Fingerprint`: everything the loader reads from the file), with `pass` or `fail`, the number of cases and when it
 was scored. It survives a restart. A candidate's score is a row of its own fingerprint, so scoring a PR never takes the live definition's result
 away; when the PR merges and the gateway loads that file, its runs carry the candidate's result. A later score of the same fingerprint
-replaces an earlier one. **Retention:** each agent keeps its latest 50 rows (by scored time); writing a row deletes the agent's older ones
-beyond that, in the same transaction, never the row just written and never another agent's. `PREFLIGHT_KEEP_PER_AGENT` (serve; a whole number
-of at least 1, default 50; `0` and negative numbers are refused at start, so keeping every row is not offered) sets it. A definition that was
-scored and then pushed out by 50 newer fingerprints of the same agent (for example 50 PR candidates) is `not-run` again until it is scored again. A run record reads the row of the definition it runs:
+replaces an earlier one. **Retention:** each agent keeps its latest 50 rows (by scored time). `PREFLIGHT_KEEP_PER_AGENT`
+(serve) sets the number: a whole number of at least 1, default 50; `0` and negative numbers are refused at start, so keeping every row is not
+offered. Once a score is committed, the gateway deletes the agent's older rows beyond that, oldest first and at most 500 per score, so a large
+backlog goes over several scores. The row just written and the row of the definition the gateway has loaded are never deleted; they count towards
+the number (with `1`, both stay). A deletion that fails is logged and does not change the score; the agent's next score tries again. A
+definition that is not loaded (a PR's candidate) can be pushed out by newer scores of the same agent; if it is merged after that, its runs say
+`not-run` until it is scored again.
+
+A run record reads the row of the definition it runs:
 
 | The ledger has | The run records say |
 |---|---|
@@ -100,8 +105,6 @@ It sends each `agents/<name>.yaml` as the candidate document, read at `ref`, the
 a launch is refused, the runs do not finish or the result was not kept. Redirects are not followed (the token would go with them). The token is a bearer token the gateway accepts from a delegate
 (`AUTOPILOT_DELEGATES`), read from the file before every request and never printed; `on-behalf-of` must be a platform admin or the agents' owner.
 The workflow needs a runner that can reach the gateway and has such a token at `token_file`; nothing is stored as a repository secret.
-
-The delegate token passed with `--token-file` / `token_file` must be issued for the gateway's run audience (`AUTOPILOT_RUN_AUDIENCES`, default `autopilot`), not `AUTOPILOT_AUDIENCE` (`clearance`): a token with audience `clearance` gets `401` "token not accepted". For example: `kubectl create token <delegate-sa> -n <ns> --audience autopilot --duration 60m`.
 
 **Cost.** Every run spends model tokens, up to `--model-tokens` (150000) each: one pass is 10 runs today (`app-provisioner` 2, `parachute` 2,
 `researcher` 1, `airframe-operator` 1, `triage-agent` 2, `nightly-reviewer` 2). It never runs on a schedule, a push or a tag.

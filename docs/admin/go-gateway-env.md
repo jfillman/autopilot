@@ -118,7 +118,7 @@ Columns: **Python** and **Go** are the processes that read it (`serve` the gatew
 | `MIGRATE_STATEMENT_TIMEOUT_SECONDS` | - | migrate | - | `migrate` only (default 900). |
 | `MODEL_TIMEOUT_SECONDS` | - | serve | - |  |
 | `OTEL_EXPORTER_OTLP_LOGS_ALLOW_HTTP` | - | serve,api | - | Plain http to the log collector (default off). |
-| `PREFLIGHT_KEEP_PER_AGENT` | - | serve | - | Preflight ledger rows kept per agent, the latest by scored time (default 50; a whole number of at least 1, else serve refuses to start). See [preflight.md](preflight.md#the-ledger). |
+| `PREFLIGHT_KEEP_PER_AGENT` | - | serve | - | Preflight ledger rows kept per agent, the latest by scored time and always the loaded definition's (default 50; a whole number of at least 1, else serve refuses to start). See [preflight.md](preflight.md#the-ledger). |
 | `XR_ALLOW_EMPTY_ON_DELETE` | - | serve | - | What xr.request may ask for (Python bounds nothing; each has a safe default). |
 | `XR_ALLOW_UNPROTECTED_DB` | - | serve | - | What xr.request may ask for (Python bounds nothing; each has a safe default). |
 | `XR_DB_SIZES` | - | serve | - | What xr.request may ask for (Python bounds nothing; each has a safe default). |
