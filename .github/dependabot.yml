@@ -8,6 +8,8 @@ updates:
   schedule:
     interval: weekly
   open-pull-requests-limit: 3
+  cooldown:
+    default-days: 7
   groups:
     all:
       applies-to: version-updates
@@ -27,6 +29,8 @@ updates:
   schedule:
     interval: weekly
   open-pull-requests-limit: 3
+  cooldown:
+    default-days: 7
   groups:
     all:
       applies-to: version-updates
@@ -49,6 +53,8 @@ updates:
   schedule:
     interval: weekly
   open-pull-requests-limit: 3
+  cooldown:
+    default-days: 7
   groups:
     all:
       applies-to: version-updates
@@ -66,6 +72,8 @@ updates:
   schedule:
     interval: weekly
   open-pull-requests-limit: 3
+  cooldown:
+    default-days: 7
   groups:
     all:
       applies-to: version-updates
