@@ -13,12 +13,12 @@ Columns: **Python** and **Go** are the processes that read it (`serve` the gatew
 | Class | Variables |
 |---|---|
 | Same name, same meaning (Go may be stricter: see the note) | 70 |
-| New in Go (the Python gateway has no such setting) | 28 |
+| New in Go (the Python gateway has no such setting) | 29 |
 | Refused at start by both gateways | 12 |
 | Renamed AUTOPILOT_* at R-10a; the old name is refused by both | 13 |
 | Not carried: Python reads it, Go does not | 2 |
 | Set on the pod and read by no process | 2 |
-| Total | 127 |
+| Total | 128 |
 
 ## Same name, same meaning (Go may be stricter: see the note)
 
@@ -118,6 +118,7 @@ Columns: **Python** and **Go** are the processes that read it (`serve` the gatew
 | `MIGRATE_STATEMENT_TIMEOUT_SECONDS` | - | migrate | - | `migrate` only (default 900). |
 | `MODEL_TIMEOUT_SECONDS` | - | serve | - |  |
 | `OTEL_EXPORTER_OTLP_LOGS_ALLOW_HTTP` | - | serve,api | - | Plain http to the log collector (default off). |
+| `PREFLIGHT_KEEP_PER_AGENT` | - | serve | - | Preflight ledger rows kept per agent, the latest by scored time and always the loaded definition's (default 50; a whole number of at least 1, else serve refuses to start). See [preflight.md](preflight.md#the-ledger). |
 | `XR_ALLOW_EMPTY_ON_DELETE` | - | serve | - | What xr.request may ask for (Python bounds nothing; each has a safe default). |
 | `XR_ALLOW_UNPROTECTED_DB` | - | serve | - | What xr.request may ask for (Python bounds nothing; each has a safe default). |
 | `XR_DB_SIZES` | - | serve | - | What xr.request may ask for (Python bounds nothing; each has a safe default). |

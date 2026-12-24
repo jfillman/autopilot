@@ -227,3 +227,23 @@ func TestClearanceAPIURLIsOptionalAndHTTPSUnlessAllowed(t *testing.T) {
 		t.Fatalf("%v", err)
 	}
 }
+
+// #154 item 1: PREFLIGHT_KEEP_PER_AGENT is a whole number of at least 1, default 50; keeping every row is not offered.
+func TestPreflightKeepPerAgentSetting(t *testing.T) {
+	for _, c := range []struct {
+		v    string
+		want int
+		bad  bool
+	}{{"", 50, false}, {"1", 1, false}, {" 200 ", 200, false}, {"0", 0, true}, {"-3", 0, true}, {"many", 0, true}, {"2.5", 0, true}} {
+		cfg, err := configFromEnv(envOf(base(map[string]string{"PREFLIGHT_KEEP_PER_AGENT": c.v})))
+		if c.bad {
+			if err == nil {
+				t.Errorf("%q: accepted", c.v)
+			}
+			continue
+		}
+		if err != nil || cfg.preflightKeep != c.want {
+			t.Errorf("%q: %+v %v", c.v, cfg, err)
+		}
+	}
+}

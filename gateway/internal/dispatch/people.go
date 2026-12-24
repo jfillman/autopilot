@@ -949,7 +949,17 @@ func (g *Gateway) PreflightScore(ctx context.Context, token string, body any, on
 		out["passed"] = passed
 		if g.PreflightLedger != nil && len(fps) == 1 {
 			for fp := range fps {
-				out["record"] = g.PreflightLedger.Put(agent, fp, passed, len(scores))
+				rec := g.PreflightLedger.Put(agent, fp, passed, len(scores))
+				out["record"] = rec
+				if rec["error"] != nil {
+					continue
+				}
+				// The loaded definition's result stays whatever its age: every record of its runs reads it (preflightOf).
+				protect := []string{fp}
+				if d := g.Def(agent); d != nil {
+					protect = append(protect, Fingerprint(d))
+				}
+				g.PreflightLedger.Prune(agent, protect...)
 			}
 		}
 	}

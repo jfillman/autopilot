@@ -5,6 +5,10 @@ built), `runtime-v*` and `runtime-<name>-v*`; this file says what each gateway t
 
 ## Unreleased
 
+### Added (#154 item 1: retention for the Preflight ledger)
+- `gateway_preflight_results` keeps the latest 50 rows (by `scored_at`) of each agent. After a score is committed, a separate best-effort step deletes the agent's older rows beyond that, at most 500 per score; a failure is logged and never fails the score. The row just written and the loaded definition's row are never deleted, and other agents' rows are untouched. New setting `PREFLIGHT_KEEP_PER_AGENT` (serve; whole number >= 1, default 50; `0`/negative is refused at start). No schema change. A candidate pushed out by newer scores before it is merged reads `not-run` until it is scored again ([preflight.md](docs/admin/preflight.md#the-ledger)).
+- Tests: `gateway/internal/pgstate/preflight_test.go` (retention, loaded definition, backlog, concurrency; needs `AUTOPILOT_TEST_PG`), `TestAScorePrunesTheLedgerButNeverTheLoadedDefinition` (`gateway/internal/dispatch/preflight_ledger_test.go`), `TestPreflightKeepPerAgentSetting` (`gateway/cmd/autopilot-gateway/settings_test.go`).
+
 ### Docs (#154 item 4: result-shape check, design note only)
 - No check was added: an agent's result has no structured form today (its answer is `final_text`, a string, and no definition answers in JSON). [preflight.md](docs/admin/preflight.md#a-result-shape-check-design-note-154-item-4) proposes the `result_shape {required, types, properties, items}` check and names the open decision: a structured `output` field in `run_finish`, or a JSON answer parsed from `final_text`.
 

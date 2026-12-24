@@ -525,6 +525,8 @@ type PreflightStore interface {
 	PutPreflight(ctx context.Context, agent, fingerprint string, row PreflightRow, at time.Time) (*PreflightRow, error)
 	// GetPreflight is the result kept for (agent, fingerprint), or nil.
 	GetPreflight(ctx context.Context, agent, fingerprint string) (*PreflightRow, error)
+	// PrunePreflight deletes a bounded number of the agent's oldest rows beyond the store's retention, never a protected fingerprint's.
+	PrunePreflight(ctx context.Context, agent string, protect []string) error
 }
 
 func (l *PreflightLedger) ctx() (context.Context, context.CancelFunc) {
@@ -571,6 +573,19 @@ func (l *PreflightLedger) Put(name, fp string, passed bool, cases int) map[strin
 	}
 	l.rows[ledgerKey{name, fp}] = row
 	return out
+}
+
+// Prune applies the Store's retention to an agent's rows, never deleting the rows of the protected fingerprints. It is best-effort, with a
+// Timeout of its own: a failure is logged and changes no kept score, and the agent's next score prunes again. In memory nothing is pruned.
+func (l *PreflightLedger) Prune(name string, protect ...string) {
+	if l.Store == nil {
+		return
+	}
+	ctx, cancel := l.ctx()
+	defer cancel()
+	if err := l.Store.PrunePreflight(ctx, name, protect); err != nil {
+		l.warn("old Preflight results could not be pruned: the agent's next score tries again", name, err)
+	}
 }
 
 // Of is the Gateway.Preflight callable: the result of a definition when this definition is one that was scored, else nil (not-run).

@@ -57,6 +57,7 @@ type config struct {
 	modelKeyFile            string
 	modelTimeout            time.Duration
 	pgConns                 int32
+	preflightKeep           int // PREFLIGHT_KEEP_PER_AGENT: Preflight ledger rows kept per agent (default 50, at least 1)
 	metricsPort             int // METRICS_PORT: the Prometheus endpoint (0: off)
 	auth                    authConfig
 	reads                   readSettings
@@ -242,6 +243,9 @@ func configFromEnv(env func(string) string) (*config, error) {
 		return nil, err
 	}
 	c.port, c.modelPort = int(port), int(mport)
+	if c.preflightKeep, err = preflightKeepFromEnv(env); err != nil {
+		return nil, err
+	}
 	if c.metricsPort, err = metricsPortFromEnv(env); err != nil {
 		return nil, err
 	}
@@ -341,6 +345,23 @@ func configFromEnv(env func(string) string) (*config, error) {
 	}
 	c.pgConns = int32(pc)
 	return c, nil
+}
+
+// preflightKeepFromEnv is PREFLIGHT_KEEP_PER_AGENT: how many Preflight ledger rows (scored fingerprints) are kept per agent, the latest by
+// scored time. A whole number of at least 1 (default 50); keeping every row is not offered, so 0 and negative numbers are refused.
+func preflightKeepFromEnv(env func(string) string) (int, error) {
+	v := strings.TrimSpace(env("PREFLIGHT_KEEP_PER_AGENT"))
+	if v == "" {
+		return pgstate.DefaultPreflightKeep, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil {
+		return 0, configError(fmt.Sprintf("PREFLIGHT_KEEP_PER_AGENT must be a number, not %s", pyQuote(env("PREFLIGHT_KEEP_PER_AGENT"))))
+	}
+	if n < 1 {
+		return 0, configError("PREFLIGHT_KEEP_PER_AGENT must be at least 1")
+	}
+	return n, nil
 }
 
 // metricsPortFromEnv is Python's: 0 turns the endpoint off, else a positive whole number up to 65535 (default 9090).
@@ -520,7 +541,7 @@ func serve(_ []string) int {
 	g.RuntimeImages = cfg.runtimeImages
 	g.Fingerprint = dispatch.Fingerprint
 	// The Preflight ledger is kept in the gateway's database (I-127), so a definition's result survives a restart.
-	g.PreflightLedger = &dispatch.PreflightLedger{Store: pgstate.NewPreflightResults(st), Log: log}
+	g.PreflightLedger = &dispatch.PreflightLedger{Store: pgstate.NewPreflightResults(st).WithKeep(cfg.preflightKeep), Log: log}
 	if cfg.clearanceAPIURL != "" {
 		if cfg.clearanceAPIAllowHTTP && strings.HasPrefix(cfg.clearanceAPIURL, "http://") {
 			log.Warn("Preflight reads Clearance over plain http (CLEARANCE_API_ALLOW_HTTP): the gateway's own Clearance token crosses the network unencrypted")

@@ -666,6 +666,14 @@
    "note": "Plain http to clearance-api, where a Preflight score reads the paths a run touched with the gateway's own Clearance token (default off). Not read by api."
   },
   {
+   "name": "PREFLIGHT_KEEP_PER_AGENT",
+   "python": "",
+   "go": "serve",
+   "class": "new",
+   "example": "50",
+   "note": "Preflight ledger rows kept per agent, the latest by scored time and always the loaded definition's (default 50; a whole number of at least 1, else serve refuses to start). See [preflight.md](preflight.md#the-ledger)."
+  },
+  {
    "name": "BACKSTAGE_ALLOW_HTTP",
    "python": "",
    "go": "serve,api",
