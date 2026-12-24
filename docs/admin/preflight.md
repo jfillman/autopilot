@@ -71,7 +71,9 @@ offered. Once a score is committed, the gateway deletes the agent's older rows b
 backlog goes over several scores. The row just written and the row of the definition the gateway has loaded are never deleted; they count towards
 the number (with `1`, both stay). A deletion that fails is logged and does not change the score; the agent's next score tries again. A
 definition that is not loaded (a PR's candidate) can be pushed out by newer scores of the same agent; if it is merged after that, its runs say
-`not-run` until it is scored again.
+`not-run` until it is scored again. In a rare case the same happens to a loaded definition whose score is older than the agent's latest 50 rows:
+when it is loaded at the moment another score deletes old rows, or when a second gateway replica still has another definition loaded. The result
+is always `not-run`, never `pass`; score that definition again to restore it.
 
 A run record reads the row of the definition it runs:
 
