@@ -98,6 +98,10 @@ a launch is refused, the runs do not finish or the result was not kept. Redirect
 (`AUTOPILOT_DELEGATES`), read from the file before every request and never printed; `on-behalf-of` must be a platform admin or the agents' owner.
 The workflow needs a runner that can reach the gateway and has such a token at `token_file`; nothing is stored as a repository secret.
 
+The delegate token passed with `--token-file` / `token_file` must be issued for the gateway's run audience (`AUTOPILOT_RUN_AUDIENCES`, default
+`autopilot`), not `AUTOPILOT_AUDIENCE` (`clearance`): a token with audience `clearance` gets `401` "token not accepted". For example:
+`kubectl create token <delegate-sa> -n <ns> --audience autopilot --duration 60m`.
+
 **Cost.** Every run spends model tokens, up to `--model-tokens` (150000) each: one pass is 10 runs today (`app-provisioner` 2, `parachute` 2,
 `researcher` 1, `airframe-operator` 1, `triage-agent` 2, `nightly-reviewer` 2). It never runs on a schedule, a push or a tag.
 
