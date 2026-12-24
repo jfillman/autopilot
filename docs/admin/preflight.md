@@ -127,6 +127,9 @@ language has no order, so "plan before apply" is not asserted as an order.
 
 ## A result-shape check (design note, #154 item 4)
 
+**Status: proposed, parked (2026-12-24).** It is built only once an agent needs a structured answer. The structured answer
+would then live in a new `output` field (the first option below). That is a contract change, so it is the owner's call.
+
 Not built: an agent's result has no structured form to check today. A run's result is `{status, final_text, truncated, turns,
 tool_calls [{tool, ok, rule}], reason, warnings}`; its shape is fixed by the gateway (`run_finish`, `R008` refuses any other), and the
 agent's own answer is only `final_text`, a string. No bundled definition and no case asks for an answer in JSON. A check of "the
