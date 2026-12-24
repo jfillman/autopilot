@@ -48,7 +48,7 @@ func (p *PreflightResults) PutPreflight(ctx context.Context, agent, fingerprint 
 	defer tx.Rollback(ctx) //nolint:errcheck // a no-op after Commit
 	// One writer per agent at a time, so two scores of different fingerprints cannot each prune before the other commits (READ COMMITTED
 	// would let both leave the agent over its keep).
-	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('gateway_preflight_results:' || $1))`, agent); err != nil {
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtextextended('gateway_preflight_results/' || $1, 0))`, agent); err != nil {
 		return nil, err
 	}
 	err = tx.QueryRow(ctx, `WITH up AS (
