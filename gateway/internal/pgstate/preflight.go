@@ -37,7 +37,7 @@ var _ dispatch.PreflightStore = (*PreflightResults)(nil)
 
 // PutPreflight keeps a result and answers the row kept: one scored earlier than the result kept changes nothing, and the answer is the
 // kept row. The upsert's RETURNING gives the written row, and when the guard refused the write the kept row is read in the same
-// snapshot. The agent's rows beyond the latest `keep` (by scored_at, then fingerprint) are deleted in the same transaction, never the row
+// snapshot. The row of this fingerprint holds one of the `keep` slots; the agent's other rows beyond the latest `keep-1` (by scored_at, then fingerprint) are deleted in the same transaction, never the row
 // of this (agent, fingerprint): the result just kept or answered is always there, and so is every other agent's.
 func (p *PreflightResults) PutPreflight(ctx context.Context, agent, fingerprint string, row dispatch.PreflightRow, at time.Time) (*dispatch.PreflightRow, error) {
 	var kept dispatch.PreflightRow
@@ -46,6 +46,11 @@ func (p *PreflightResults) PutPreflight(ctx context.Context, agent, fingerprint 
 		return nil, err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // a no-op after Commit
+	// One writer per agent at a time, so two scores of different fingerprints cannot each prune before the other commits (READ COMMITTED
+	// would let both leave the agent over its keep).
+	if _, err = tx.Exec(ctx, `SELECT pg_advisory_xact_lock(hashtext('gateway_preflight_results:' || $1))`, agent); err != nil {
+		return nil, err
+	}
 	err = tx.QueryRow(ctx, `WITH up AS (
 		INSERT INTO gateway_preflight_results (agent, fingerprint, result, cases, scored_at) VALUES ($1, $2, $3, $4, $5)
 		ON CONFLICT (agent, fingerprint) DO UPDATE SET result = EXCLUDED.result, cases = EXCLUDED.cases, scored_at = EXCLUDED.scored_at
@@ -62,9 +67,9 @@ func (p *PreflightResults) PutPreflight(ctx context.Context, agent, fingerprint 
 	if keep < 1 {
 		keep = DefaultPreflightKeep
 	}
-	if _, err := tx.Exec(ctx, `DELETE FROM gateway_preflight_results d WHERE d.agent = $1 AND d.fingerprint <> $2 AND (d.agent, d.fingerprint) NOT IN (
-		SELECT agent, fingerprint FROM gateway_preflight_results WHERE agent = $1 ORDER BY scored_at DESC, fingerprint DESC LIMIT $3)`,
-		agent, fingerprint, keep); err != nil {
+	if _, err := tx.Exec(ctx, `DELETE FROM gateway_preflight_results d WHERE d.agent = $1 AND d.fingerprint <> $2 AND d.fingerprint NOT IN (
+		SELECT fingerprint FROM gateway_preflight_results WHERE agent = $1 AND fingerprint <> $2 ORDER BY scored_at DESC, fingerprint DESC LIMIT $3)`,
+		agent, fingerprint, keep-1); err != nil {
 		return nil, err
 	}
 	if err := tx.Commit(ctx); err != nil {
