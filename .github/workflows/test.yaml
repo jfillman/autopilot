@@ -32,15 +32,15 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 5s --health-retries 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
       # airframe's contract (AppSpec, XRDs) for the tests tied to the real contracts
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: jfillman/airframe
           ref: ${{ env.AIRFRAME_REF }}
           path: tech/airframe
       # glidepath's contract: the Hangar bundle's source (tests/clearance_core/contractsrv.py serves it)
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           repository: jfillman/glidepath
           ref: ${{ env.GLIDEPATH_REF }}
@@ -57,7 +57,7 @@ jobs:
             && grep -q '^golden-corpus.jsonl: OK' checked.txt && grep -q '^golden-subjects.jsonl: OK' checked.txt)
         env:
           GH_TOKEN: ${{ github.token }}
-      - uses: actions/setup-go@v5
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5.6.0
         with:
           go-version-file: gateway/go.mod
           cache-dependency-path: gateway/go.sum
@@ -70,7 +70,7 @@ jobs:
           id=$(docker create "$IMG")
           docker cp "$id:/clearance" "$RUNNER_TEMP/clearance-core"
           docker rm "$id"
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.13"
       - run: pip install -e ".[test]"
@@ -144,7 +144,7 @@ jobs:
               for a in r["assertions"]:
                   print(f"- {'PASS' if a['pass'] else 'FAIL'} `{a['id']}`: {a.get('detail', '')}")
           PY
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         if: always()
         with:
           name: conformance-reports
