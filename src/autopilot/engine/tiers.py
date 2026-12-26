@@ -59,7 +59,9 @@ _TOOLS = [
     ToolSpec("chat.send", Tier.T0, "Send a message to the human in this session", ("text",)),
     ToolSpec("repo.file.get", Tier.T0, "Read a file, or list a directory (path empty: the repo root), in an allowed repo "
              "at a ref (default main)", ("repo",), github_cost=2, reads_repo=True),
-    ToolSpec("repo.pr.open", Tier.T1, "Open a PR on an app repo", ("repo", "branch", "title", "files"),
+    ToolSpec("repo.pr.open", Tier.T1, "Open a PR on an app repo (files: [{path, content, before}]: content is the "
+             "complete new file; before is its current content as repo.file.get returns it, required for YAML and JSON, "
+             "an empty text for a new file)", ("repo", "branch", "title", "files"),
              github_cost=4, target="lower", writes_files=True, receipt=("pr", "commit", "branch")),
     ToolSpec("xr.request", Tier.T1, "Request an Airframe XR (a dependency such as MessageQueue or ManagedPostgreSQL, "
              "an SLO or RolloutWatch, or a lower ApplicationEnvironment) for an app's lower environment: opens a PR "
@@ -74,7 +76,9 @@ _TOOLS = [
     ToolSpec("run.close", Tier.T1, "Close one of this session's own runs", ("run_id",)),
     ToolSpec("human.request", Tier.T1, "Ask a person a question (non-blocking: returns its id at once)", ("question",)),
     ToolSpec("human.request.get", Tier.T0, "Read one of this task's human requests: pending, answered (with the answer) or expired", ("request",)),
-    ToolSpec("repo.pr.open_upper", Tier.T2, "Open a PR against an upper environment (a human merges)",
+    ToolSpec("repo.pr.open_upper", Tier.T2, "Open a PR against an upper environment (a human merges; files: [{path, "
+             "content, before}]: content is the complete new file; before is its current content as repo.file.get returns it, "
+             "required for YAML and JSON, an empty text for a new file)",
              ("repo", "branch", "title", "files"), github_cost=4, target="upper",
              propose_only=True, writes_files=True, receipt=("pr", "commit", "branch")),
 ]

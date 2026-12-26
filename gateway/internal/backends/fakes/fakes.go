@@ -76,6 +76,7 @@ type GitHub struct {
 	counts    map[string]int
 	defaults  map[string]string
 	special   map[string]string
+	answers   map[string]answer
 	Minted    int
 }
 
@@ -172,6 +173,21 @@ func (g *GitHub) SeedEntry(repo, path, typ string) {
 		g.special = map[string]string{}
 	}
 	g.special[repo+"/"+path] = typ
+}
+
+type answer struct {
+	status int
+	body   any
+}
+
+// SeedAnswer makes the contents request for a path answer this status and body, whatever the repository holds.
+func (g *GitHub) SeedAnswer(repo, path string, status int, body any) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.answers == nil {
+		g.answers = map[string]answer{}
+	}
+	g.answers[repo+"/"+path] = answer{status, body}
 }
 
 // SeedBranch makes a branch of the commit a call would have made (a crash left it there): the commit holds these files and
@@ -372,6 +388,10 @@ func (g *GitHub) handle(w http.ResponseWriter, r *http.Request, body []byte) {
 		reply(w, 200, out)
 	case reContents.MatchString(p) && r.Method == "GET":
 		m := reContents.FindStringSubmatch(p)
+		if a, ok := g.answers[m[1]+"/"+m[2]]; ok {
+			reply(w, a.status, a.body)
+			return
+		}
 		ref := r.URL.Query().Get("ref")
 		c, isBranch := g.branches[m[1]][ref]
 		if !isBranch {

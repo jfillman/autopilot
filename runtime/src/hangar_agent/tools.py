@@ -28,7 +28,7 @@ WHOLE_RESULT_TOOLS = frozenset({"repo.file.get"})
 
 # Required arguments whose type is not a string, from the gateway's tool specs (autopilot.hangar_tools and the core registry).
 KNOWN_TYPES: dict[str, dict[str, Any]] = {
-    "files": {"type": "array", "items": {"type": "object"}, "description": "[{path, content}]"},
+    "files": {"type": "array", "items": {"type": "object"}, "description": "[{path, content, before}]"},
     "documents": {"type": "array", "items": {"type": "object"}},
     "spec": {"type": "object"},
     "limits": {"type": "object"},

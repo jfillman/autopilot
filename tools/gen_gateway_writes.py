@@ -823,6 +823,29 @@ def refusal_cases():
     run_case("Go-only refusal: an owner that is not configured", "repo.pr.open", pr_args(repo="evil/gate-api"), gh_routes("evil/gate-api"),
              **go_denied({"rule": "GH-OWNER", "message": "'evil' is not an owner this gateway opens pull requests for",
                           "hint": "Name a repository of an owner the deployment is configured for (GITHUB_OWNERS)."}, why=why))
+    # `before`: the gateway checks that an agent worked from the current file. Python takes no notice of it, or of an `op`.
+    why = "Go checks that an agent worked from the current file, and writes only whole files (Python writes the content without a look at `before` or `op`)"
+    hint = ("Read the file with repo.file.get on the default branch, make the change to that content, and send what you read as `before`; "
+            "for a new file send an empty text.")
+    now = {f"GET /repos/{R}/contents/values.yaml?ref={BASE}": jsr(200, {"type": "file", "size": 5, "encoding": "base64", "content": b64("a: 1\n")})}
+    reads = [broker_request(R), gh_get(f"/repos/{R}"), gh_get(f"/repos/{R}/git/ref/heads/main"), gh_get(f"/repos/{R}/git/commits/{BASE}"),
+             gh_get(f"/repos/{R}/contents/values.yaml?ref={BASE}")]
+
+    def vals(**kw):
+        return pr_args(files=[{"path": "values.yaml", "content": "a: 2\n", **kw}])
+    run_case("before is the current file", "repo.pr.open", vals(before="a: 1\n"), gh_routes(**now))
+    run_case("before is empty for a new file", "repo.pr.open", vals(before=""), gh_routes())
+    for name, args, routes, msg, h, sent in (
+        ("a YAML file without before", vals(), now, "'values.yaml' needs `before`, the file's current content", hint, []),
+        ("before is not a text", vals(before=None), now, "`before` is the file's current content, a text", hint, []),
+        ("before is not the current file", vals(before="a: 0\n"), now, "'values.yaml' in the base is not what `before` holds", hint, reads),
+        ("before is empty and the file exists", vals(before=""), now, "'values.yaml' exists in the base, and `before` is empty", hint, reads),
+        ("before is not empty and the file does not exist", vals(before="a: 1\n"), {}, "'values.yaml' does not exist in the base, and `before` is not empty", hint, reads),
+    ):
+        run_case(f"Go-only refusal: {name}", "repo.pr.open", args, gh_routes(**routes), **go_denied({"rule": "GH-BEFORE", "message": msg, "hint": h}, sent, why=why))
+    run_case("Go-only refusal: a file with an op", "repo.pr.open", vals(before="a: 1\n", op="merge-patch"), gh_routes(**now),
+             **go_denied({"rule": "GH-FILES", "message": "a file has no `op`: the gateway writes the content it is given as the whole file",
+                          "hint": "Leave `op` out and send the file's complete new content."}, why=why))
 
 
 # -- cicd.yaml --------------------------------------------------------------------------------------------------------
@@ -864,9 +887,9 @@ def cicd_cases():
     run_case("propose, the broker refuses", "glidepath.cicd.propose", a, {**routes, "POST /b/agent-installation-token": jsr(403, {"error": "no"})})
     run_case("propose, the pull request fails", "glidepath.cicd.propose", a, {**routes, f"POST /repos/{R}/pulls": jsr(500, {"message": "boom"})})
     # the guard on repo.pr.open
-    cy = {"path": "cicd.yaml", "content": "limits:\n  cpu: '1'\n"}
+    cy = {"path": "cicd.yaml", "content": "limits:\n  cpu: '1'\n", "before": ""}
     run_case("a pull request with the app's cicd.yaml is validated first", "repo.pr.open", pr_args(files=[cy]), routes)
-    run_case("the nested cicd.yaml is not validated", "repo.pr.open", pr_args(files=[{"path": "apps/x/cicd.yaml", "content": "a: 1"}]), routes)
+    run_case("the nested cicd.yaml is not validated", "repo.pr.open", pr_args(files=[{"path": "apps/x/cicd.yaml", "content": "a: 1", "before": ""}]), routes)
     run_case("a ./cicd.yaml is validated", "repo.pr.open", pr_args(files=[{"path": "./cicd.yaml", "content": "a: 1"}]), routes)
     CASES[-1]["go"] = {"denied": {"rule": "GH-FILES", "message": "each file needs a normal repository path and text content under 1 MiB", "hint": "Fix the files list."},
                        "requests": []}

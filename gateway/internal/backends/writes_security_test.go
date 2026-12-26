@@ -483,7 +483,7 @@ func TestTheGitHubRequestsAreTheClosedList(t *testing.T) {
 	e := newFakeEnv(t, gh, nil, nil, "s-1")
 	e.call("repo.pr.open", prArgs("agent/t-1"))
 	e.call("repo.pr.open", prArgs("agent/t-1"))
-	e.call("repo.pr.open_upper", map[string]any{"repo": "o/gitops-gate-api", "branch": "agent/t-2", "title": "t", "files": []any{map[string]any{"path": "values.yaml", "content": "x"}}})
+	e.call("repo.pr.open_upper", map[string]any{"repo": "o/gitops-gate-api", "branch": "agent/t-2", "title": "t", "files": []any{map[string]any{"path": "values.yaml", "content": "x", "before": ""}}})
 	e.call("repo.file.get", map[string]any{"repo": "o/gate-api", "path": "src/app.py", "ref": "agent/t-1"})
 	e.call("repo.file.get", map[string]any{"repo": "o/gate-api"})
 	ctx := context.Background()
