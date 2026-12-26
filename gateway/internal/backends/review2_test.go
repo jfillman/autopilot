@@ -153,7 +153,7 @@ func TestTheCICDCheckIsAskedAboutTheDefaultBranch(t *testing.T) {
 	defer gpf.Close()
 	e := newFakeEnv(t, gh, gpf, nil, "s-1")
 	a := prArgs("agent/t-1")
-	a["files"] = []any{map[string]any{"path": "cicd.yaml", "content": "a: 1\n"}}
+	a["files"] = []any{map[string]any{"path": "cicd.yaml", "content": "a: 1\n", "before": ""}}
 	e.call("repo.pr.open", a)
 	found := false
 	for _, c := range gpf.Calls() {

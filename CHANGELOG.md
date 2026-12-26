@@ -5,6 +5,14 @@ built), `runtime-v*` and `runtime-<name>-v*`; this file says what each gateway t
 
 ## Unreleased
 
+### Changed (the gateway checks that an agent worked from the current file)
+- `repo.pr.open` and `repo.pr.open_upper` (Go gateway): a YAML or JSON file (`.yaml`, `.yml`, `.json`, any case) must carry `before`, the file's current content, with an empty text for a new file; for other files it stays optional. Wherever it is sent, it is compared byte for byte with the file at the commit the new branch is built on, before anything is written, so a pull request is never written over a newer file. A difference, a missing `before`, or a file that cannot be read as text (binary, or over 1 MiB) is refused: new rule `GH-BEFORE`. An existing empty file equals an empty `before`.
+- A file entry with an `op` is refused (`GH-FILES`): the gateway writes whole files, so `content` is the complete new content.
+- **For callers:** an agent that sends a YAML or JSON file without `before` is now refused, with a hint to read the file with `repo.file.get`. No setting, no new GitHub request (the gateway already read each path at that commit), and `github_cost` stays 4.
+- Unchanged: `glidepath.cicd.propose`, `airframe.apply`, `airframe.configure` and `xr.request`, which build their files themselves; the Python reference (the difference is in the fixtures with `go` and `why`).
+- The two tools' descriptions, the runtime's `files` argument description and `triage-agent`'s instructions say what `before` is. The user guide's `cicd.yaml` section is corrected: no `op`, and Clearance reads the scope rules from Glidepath's contract.
+- Tests: `gateway/internal/backends/before_test.go`, and eight cases in `writes.json`.
+
 ### Added (#154 item 1: retention for the Preflight ledger)
 - `gateway_preflight_results` keeps the latest 50 rows (by `scored_at`) of each agent. After a score is committed, a separate best-effort step deletes the agent's older rows beyond that, at most 500 per score; a failure is logged and never fails the score. The row just written and the loaded definition's row are never deleted, and other agents' rows are untouched. New setting `PREFLIGHT_KEEP_PER_AGENT` (serve; whole number >= 1, default 50; `0`/negative is refused at start). No schema change. A candidate pushed out by newer scores before it is merged reads `not-run` until it is scored again; so, rarely, does a definition that is being loaded while another score deletes old rows. Neither ever reads as `pass` ([preflight.md](docs/admin/preflight.md#the-ledger)).
 - Tests: `gateway/internal/pgstate/preflight_test.go` (retention, loaded definition, backlog, concurrency; needs `AUTOPILOT_TEST_PG`), `TestAScorePrunesTheLedgerButNeverTheLoadedDefinition` (`gateway/internal/dispatch/preflight_ledger_test.go`), `TestPreflightKeepPerAgentSetting` (`gateway/cmd/autopilot-gateway/settings_test.go`).

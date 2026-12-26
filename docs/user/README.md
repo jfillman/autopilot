@@ -13,11 +13,16 @@ plan.
   within Glidepath's contract: fields marked `open` freely, `tighten` fields (sast, imageScan, policyCheck, sbom,
   githubMerge, a step's `required`) only the strict way, and never a `human` field (secrets, allowedCommitSigners,
   deploy target, clusters, gitops repos), a Flight environment, a check-ride step or a required test step. Clearance
-  runs Glidepath's own check (clearance's `packs/hangar/vendor/cicd_scope.py`, vendored byte for byte) on the file's `before`
-  and new content and denies with the Glidepath rule id (`GP-SCOPE-001` human field, `GP-SCOPE-002` gate loosened,
-  `GP-SCOPE-003` Flight environment or tier) and its hint; every problem is listed under `problems`. Send the file's
-  current content as `before`: without it the file counts as new, and a new cicd.yaml is a human's change.
-  `op: merge-patch` content is applied to `before` first. The generated `.tekton/` stays denied whole.
+  reads the scope rules from Glidepath's contract (glidepath-api's `GET /v1/contract`), evaluates them itself on the file's
+  `before` and new content, and denies with the Glidepath rule id (`GP-SCOPE-001` human field, `GP-SCOPE-002` gate loosened,
+  `GP-SCOPE-003` Flight environment or tier) and its hint; every problem is listed under `problems`. The generated
+  `.tekton/` stays denied whole.
+- **Work from the current file.** Each entry in the `files` of `repo.pr.open` and `repo.pr.open_upper` is
+  `{path, content, before}`. `content` is the complete new file; there is no `op`, and an entry with one is refused
+  (`GH-FILES`). `before` is the file's current content, exactly as `repo.file.get` returned it from the default branch: always
+  send it for YAML and JSON files, with an empty text for a new file (a new cicd.yaml is a human's change). For other files
+  it is optional. The gateway compares it with the file before it writes anything, and refuses the pull request
+  (`GH-BEFORE`) when they differ: read the file again and redo the change. A file that is not text or is over 1 MiB cannot be compared.
 - **Score it with Preflight.** Cases in `preflight/cases/` run deterministically against a definition; a case must
   be able to fail, and the harness checks that it can: `autopilot preflight run --case <id>` scores a
   scripted good run, `--seeded-bad` the run the case exists to catch (docs/admin/preflight.md).
