@@ -123,7 +123,7 @@ func TestAFileIsNeverWrittenWhereTheBaseHasADirectory(t *testing.T) {
 	}
 	// a new file in a directory the base has is fine, and so is a file over a file
 	a := prArgs("agent/t-3")
-	a["files"] = []any{map[string]any{"path": "deploy/prod/new.yaml", "content": "x"}, map[string]any{"path": "src/app.py", "content": "y"}}
+	a["files"] = []any{map[string]any{"path": "deploy/prod/new.yaml", "content": "x", "before": ""}, map[string]any{"path": "src/app.py", "content": "y"}}
 	if _, err := e.call("repo.pr.open", a); err != nil {
 		t.Fatal(err)
 	}

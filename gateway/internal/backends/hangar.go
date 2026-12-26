@@ -411,9 +411,10 @@ func baseOf(a map[string]any) any {
 	return ""
 }
 
-// openInput reads repo.pr.open's arguments.
+// openInput reads repo.pr.open's arguments. The gateway writes whole files, so an entry with an `op` (a content that is to be
+// applied to the file) is refused rather than written as if it were the file.
 func openInput(a map[string]any, meta map[string]string, deny []string) (OpenPRInput, error) {
-	in := OpenPRInput{Meta: meta, DenyPaths: deny}
+	in := OpenPRInput{Meta: meta, DenyPaths: deny, RequireBefore: true}
 	var ok bool
 	if in.Repo, ok = a["repo"].(string); !ok {
 		return in, deniedRepo(a["repo"])
@@ -443,7 +444,18 @@ func openInput(a map[string]any, meta map[string]string, deny []string) (OpenPRI
 		if !ok || !pok || !cok {
 			return in, deniedFiles("each file needs a path and text content under 1 MiB", "Fix the files list.")
 		}
-		in.Files = append(in.Files, File{Path: p, Content: cnt})
+		if _, has := f["op"]; has {
+			return in, deniedFiles("a file has no `op`: the gateway writes the content it is given as the whole file", "Leave `op` out and send the file's complete new content.")
+		}
+		file := File{Path: p, Content: cnt}
+		if v, has := f["before"]; has {
+			b, isText := v.(string)
+			if !isText {
+				return in, deniedBefore("`before` is the file's current content, a text", hintBefore)
+			}
+			file.Before = &b
+		}
+		in.Files = append(in.Files, file)
 	}
 	return in, nil
 }

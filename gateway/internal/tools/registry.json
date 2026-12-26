@@ -133,7 +133,7 @@
    "writes_files": false
   },
   {
-   "description": "Open a PR on an app repo",
+   "description": "Open a PR on an app repo (files: [{path, content, before}]: content is the complete new file; before is its current content as repo.file.get returns it, required for YAML and JSON, an empty text for a new file)",
    "github_cost": 4,
    "name": "repo.pr.open",
    "propose_only": false,
@@ -272,7 +272,7 @@
    "writes_files": false
   },
   {
-   "description": "Open a PR against an upper environment (a human merges)",
+   "description": "Open a PR against an upper environment (a human merges; files: [{path, content, before}]: content is the complete new file; before is its current content as repo.file.get returns it, required for YAML and JSON, an empty text for a new file)",
    "github_cost": 4,
    "name": "repo.pr.open_upper",
    "propose_only": true,

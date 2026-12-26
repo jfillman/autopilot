@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"path"
 	"regexp"
 	"sort"
 	"strings"
@@ -286,8 +287,12 @@ func recoveryCtx(ctx context.Context) (context.Context, context.CancelFunc) {
 	return context.WithTimeout(context.WithoutCancel(ctx), 10*time.Second)
 }
 
-// File is one file of a pull request.
-type File struct{ Path, Content string }
+// File is one file of a pull request. Before, when set, is what its author says the file holds now (empty: it does not exist yet):
+// openPR compares it with the file at the commit the branch is built on, before anything is written.
+type File struct {
+	Path, Content string
+	Before        *string
+}
 
 // -- the closed list of requests --------------------------------------------------------------------------------------
 
@@ -585,6 +590,9 @@ type OpenPRInput struct {
 	Tenants bool
 	// Check runs once the base is known and before anything is written: the cicd.yaml check, asked about the resolved base.
 	Check func(ctx context.Context, base string) error
+	// RequireBefore says the files are an agent's own (repo.pr.open, repo.pr.open_upper): a YAML or JSON file must carry Before.
+	// The tools that build their files themselves leave it off.
+	RequireBefore bool
 	// BaseSHA, when set, is the commit the new branch is built on, instead of the one the base branch is at when the branch is made: a
 	// caller that read its files at that commit (airframe.configure) writes on exactly what it read, so a commit that landed in
 	// between is not written over.
@@ -700,12 +708,76 @@ func (g *GitHub) checkInput(in *OpenPRInput) (owner, name string, entries []tree
 			return "", "", nil, &core.Denied{Rule: "GH-PATH", Message: pyStrRepr(clipRunes(f.Path, 100)) + " is a protected path",
 				Hint: "An agent does not change protected paths (CI, ownership, release files); ask a person."}
 		}
+		if in.RequireBefore && f.Before == nil && needsBefore(n) {
+			return "", "", nil, deniedBefore(pyStrRepr(clipRunes(f.Path, 100))+" needs `before`, the file's current content", hintBefore)
+		}
 		if total += len(f.Content); total > maxTotalBytes {
 			return "", "", nil, deniedFiles("a PR carries at most 8 MiB of files in total", "Split the change.")
 		}
 		entries = append(entries, treeEntry{Path: f.Path, Mode: "100644", Type: "blob", Content: f.Content})
 	}
 	return
+}
+
+// hintBefore is how an agent gets `before` right.
+const hintBefore = "Read the file with repo.file.get on the default branch, make the change to that content, and send what you read as `before`; for a new file send an empty text."
+
+func deniedBefore(msg, hint string) error {
+	return &core.Denied{Rule: "GH-BEFORE", Message: msg, Hint: hint}
+}
+
+// needsBefore says a file is of a type whose `before` an agent must send: YAML and JSON, by the extension in any case.
+func needsBefore(p string) bool {
+	switch strings.ToLower(path.Ext(p)) {
+	case ".yaml", ".yml", ".json":
+		return true
+	}
+	return false
+}
+
+// checkBefore compares a file's Before with what the base has at its path: st is refuseDirectories' word for it and doc the
+// contents answer (nil when there is none). They are equal byte for byte or the change is refused, so a change is never written
+// over a file its author did not read. An empty Before is a file that does not exist, or one that exists and is empty: both hold
+// nothing the change could lose. A file that cannot be read whole as text is refused. No message repeats any content.
+func checkBefore(f File, st string, doc any) error {
+	if f.Before == nil {
+		return nil
+	}
+	name := pyStrRepr(clipRunes(f.Path, 100))
+	if st == "none" {
+		if *f.Before != "" {
+			return deniedBefore(name+" does not exist in the base, and `before` is not empty", hintBefore)
+		}
+		return nil
+	}
+	now, ok := wholeText(doc)
+	switch {
+	case !ok:
+		return deniedBefore(name+" cannot be compared with `before`: the base's file is not text, or is over 1 MiB", "Leave this file to a person.")
+	case now == *f.Before:
+		return nil
+	case *f.Before == "":
+		return deniedBefore(name+" exists in the base, and `before` is empty", hintBefore)
+	}
+	return deniedBefore(name+" in the base is not what `before` holds", hintBefore)
+}
+
+// wholeText is the text of a contents answer for a file, or false when the answer does not hold all of it as UTF-8 text (GitHub
+// leaves the content of a file over 1 MiB out).
+func wholeText(doc any) (string, bool) {
+	m := docMap(doc)
+	s, isStr := m["content"].(string)
+	if m["type"] != "file" || m["encoding"] != "base64" || !isStr {
+		return "", false
+	}
+	raw, err := b64(s)
+	if err != nil || !utf8.Valid(raw) {
+		return "", false
+	}
+	if size, ok := asInt64(m["size"]); !ok || size > maxFileBytes || size != int64(len(raw)) {
+		return "", false
+	}
+	return string(raw), true
 }
 
 var shortName = regexp.MustCompile(`~[0-9]`)
@@ -771,27 +843,28 @@ func ancestorOfDenied(p string, deny []string) bool {
 // closed list, once for each path, at most maxBaseReads in all, and past that the call is refused): a blob sent with a base tree
 // replaces a directory the base has there, with every file beneath it, and a tree sent under a path the base has as a file
 // replaces that file. Whatever the deny list says, a file does not take a directory's place and nothing is written under a file.
-func (g *GitHub) refuseDirectories(ctx context.Context, token, owner, name, baseSha string, files []treeEntry) error {
+// The same answer is what a file's Before is compared with (checkBefore), so that takes no request of its own.
+func (g *GitHub) refuseDirectories(ctx context.Context, token, owner, name, baseSha string, files []File) error {
 	state := map[string]string{} // path -> "tree", "blob" or "none"
 	reads := 0
-	read := func(p string) (string, error) {
+	read := func(p string) (string, any, error) {
 		if st, ok := state[p]; ok {
-			return st, nil
+			return st, nil, nil // only an ancestor is read twice: a path is named once, and a file cannot also be a directory
 		}
 		if reads >= maxBaseReads {
-			return "", deniedFiles("the change touches more of the base than the gateway reads", "Split the change.")
+			return "", nil, deniedFiles("the change touches more of the base than the gateway reads", "Split the change.")
 		}
 		reads++
 		status, doc, err := g.gh(ctx, token, ghReq{ep: epGetContents, owner: owner, name: name, path: p, ref: baseSha})
 		if err != nil {
-			return "", err
+			return "", nil, err
 		}
 		st := "blob"
 		switch {
 		case status == 404:
 			st = "none"
 		case status != 200:
-			return "", ghErrorOf("contents", status, doc, "message")
+			return "", nil, ghErrorOf("contents", status, doc, "message")
 		default:
 			// Only a directory (a listing) or a file is something the base can have here. A symlink, a submodule or a type this
 			// gateway does not know is refused: a tree or a blob written there would replace it.
@@ -802,13 +875,14 @@ func (g *GitHub) refuseDirectories(ctx context.Context, token, owner, name, base
 			}
 		}
 		state[p] = st
-		return st, nil
+		return st, doc, nil
 	}
 	for _, f := range files {
 		segs := strings.Split(f.Path, "/")
+		has, holds := "none", any(nil) // what the base has at the path itself
 		for k := 1; k <= len(segs); k++ {
 			p := strings.Join(segs[:k], "/")
-			st, err := read(p)
+			st, doc, err := read(p)
 			if err != nil {
 				return err
 			}
@@ -821,6 +895,7 @@ func (g *GitHub) refuseDirectories(ctx context.Context, token, owner, name, base
 					return &core.Denied{Rule: "GH-PATH", Message: pyStrRepr(clipRunes(f.Path, 100)) + " is a directory in the base",
 						Hint: "A file cannot take the place of a directory; name a file inside it."}
 				}
+				has, holds = st, doc
 				break
 			}
 			switch st {
@@ -833,6 +908,9 @@ func (g *GitHub) refuseDirectories(ctx context.Context, token, owner, name, base
 				return &core.Denied{Rule: "GH-PATH", Message: pyStrRepr(clipRunes(f.Path, 100)) + " is under " + pyStrRepr(clipRunes(p, 100)) + ", a file in the base",
 					Hint: "Nothing is written under a file; name another path."}
 			}
+		}
+		if err := checkBefore(f, has, holds); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -994,7 +1072,7 @@ func (g *GitHub) openPR(ctx context.Context, token, owner, name string, in OpenP
 	if !ok {
 		return nil, badAnswer("base commit")
 	}
-	if err := g.refuseDirectories(ctx, token, owner, name, baseSha, entries); err != nil {
+	if err := g.refuseDirectories(ctx, token, owner, name, baseSha, in.Files); err != nil {
 		return nil, err
 	}
 	status, tree, err := g.gh(ctx, token, ghReq{ep: epPostTree, owner: owner, name: name,
