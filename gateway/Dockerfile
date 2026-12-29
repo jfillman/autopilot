@@ -12,7 +12,7 @@
 # pinned by digest (the multi-arch index, not one arch); bump them together with a PR.
 
 # (Written in the FROM lines, not as build arguments: tests/test_definitions_backed.py checks every FROM for its digest.)
-FROM --platform=$BUILDPLATFORM golang:1.26.5-bookworm@sha256:53eeac89074db483fdf0ab3be1df32bf6e47562263d2d0d6baa7f26acb4957dd AS build
+FROM --platform=$BUILDPLATFORM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS build
 ARG TARGETOS=linux
 ARG TARGETARCH
 ARG VERSION=dev
