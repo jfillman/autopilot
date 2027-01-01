@@ -1,4 +1,4 @@
-# Cloud-dependency XRD (2026-10-24): private object storage - an Amazon S3 bucket, or an Azure Storage
+# Cloud-dependency XRD: private object storage - an Amazon S3 bucket, or an Azure Storage
 # Account with one blob container - stood up and torn down on request like the cloud targets
 # (docs/user/cloud-dependencies.md). One kind for both clouds: `spec.cloud` picks the implementation and
 # can't change afterwards.
@@ -33,7 +33,7 @@ spec:
     plural: objectstorages
     singular: objectstorage
   scope: Namespaced
-  # Review C13: deterministic Composition choice for an XR that names none (there is one per kind).
+  # Deterministic Composition choice for an XR that names none (there is one per kind).
   defaultCompositionRef:
     name: objectstorages.catalog.hangar.io
   versions:

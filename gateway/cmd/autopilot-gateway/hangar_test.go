@@ -127,11 +127,11 @@ func TestTheXRBoundsHaveSafeDefaultsAndRefuseAboveTheXRDsMaximum(t *testing.T) {
 		t.Fatal(err)
 	}
 	p := c.hangar.xrPolicy
-	if len(p.Regions) != 0 || len(p.VPCCidrs) != 0 || len(p.SlackChannels) != 0 || p.AllowUnprotectedDB || p.AllowEmptyOnDelete || p.MaxStorageGiB != 0 {
+	if len(p.Regions) != 0 || len(p.VPCCidrs) != 0 || p.AllowUnprotectedDB || p.AllowEmptyOnDelete || p.MaxStorageGiB != 0 {
 		t.Fatalf("the defaults leave everything to the platform's own: %+v", p)
 	}
 	c, err = configFromEnv(envOf(base(merge(githubOn, map[string]string{"AGENT_XRS_ENABLED": "0", "XR_REGIONS": "eu-west-1, us-east-1", "XR_VPC_CIDRS": "10.43.0.0/16",
-		"XR_SLACK_CHANNELS": "#deploys", "XR_DB_SIZES": "small", "XR_MAX_DB_STORAGE_GIB": "128", "XR_MAX_CONSUMERS": "5", "XR_ALLOW_EMPTY_ON_DELETE": "1"}))))
+		"XR_DB_SIZES": "small", "XR_MAX_DB_STORAGE_GIB": "128", "XR_MAX_CONSUMERS": "5", "XR_ALLOW_EMPTY_ON_DELETE": "1"}))))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -140,9 +140,18 @@ func TestTheXRBoundsHaveSafeDefaultsAndRefuseAboveTheXRDsMaximum(t *testing.T) {
 		t.Fatalf("%+v", p)
 	}
 	for k, v := range map[string]string{"XR_MAX_DB_STORAGE_GIB": "512", "XR_MAX_CONSUMERS": "11", "XR_DB_SIZES": "huge", "XR_REGIONS": "nowhere", "XR_VPC_CIDRS": "0.0.0.0/0",
-		"XR_SLACK_CHANNELS": "a b", "XR_ALLOW_UNPROTECTED_DB": "maybe", "XR_SLO_LABELS": "job,k8s_namespace_name"} {
+		"XR_ALLOW_UNPROTECTED_DB": "maybe", "XR_SLO_LABELS": "job,k8s_namespace_name"} {
 		if _, err := configFromEnv(envOf(base(merge(githubOn, map[string]string{"AGENT_XRS_ENABLED": "0", k: v})))); err == nil {
 			t.Errorf("%s=%s was accepted", k, v)
+		}
+	}
+}
+
+// XR_SLACK_CHANNELS went with the RolloutWatch field it bounded. A deployment that still sets it, whatever the value, starts as if it did not.
+func TestARemovedXRSettingThatIsStillSetDoesNotStopTheStart(t *testing.T) {
+	for _, v := range []string{"#deploys", "a b"} {
+		if _, err := configFromEnv(envOf(base(merge(githubOn, map[string]string{"AGENT_XRS_ENABLED": "0", "XR_SLACK_CHANNELS": v})))); err != nil {
+			t.Errorf("XR_SLACK_CHANNELS=%q: %v", v, err)
 		}
 	}
 }

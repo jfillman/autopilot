@@ -1,25 +1,7 @@
-# First XRD in the catalog - see idp/docs/service-catalog-design.md Item 4.
-#
-# apiextensions.crossplane.io/v2 (not v1) for real namespaced-XR support, same as
-# ai-rollout/crossplane/xrd/application.yaml's own note on why v1 is wrong here.
-#
-# Fields sit FLAT under spec.* (not nested under spec.parameters like the
-# ai-rollout prototype's Application XRD) because airframe-application's own
-# templates/attached/slos.yaml already toYaml's each `slos:` values entry
-# straight under spec:, alongside spec.environmentRef. kind/plural/group match
-# what _helpers.tpl already hardcodes (type: slo -> kind: SLO) and what
-# values.yaml already sets (attachedResourceApiVersion: catalog.hangar.io/v1alpha1).
-#
-# Wraps Sloth (sloth.dev) rather than hand-rolling multi-window-multi-burn-rate
-# PromQL - see service-catalog-design.md Item 4's revision history. This is
-# WHY the schema is this small: no `window` field (Sloth's compliance/error-
-# budget period is a controller-wide default, not per-SLO - confirmed against
-# Sloth's own PrometheusServiceLevel CRD, which has no such field under
-# spec.slos[]) and no `alerting.burnRates` list (Sloth computes the full
-# canonical 4-window pattern - page + ticket tiers - automatically from just
-# `objective`, verified live). The prior hand-rolled revision of this XRD had
-# both; both are gone now, not because the concepts don't exist, but because
-# Sloth owns them.
+# SLO: one service-level objective for an app environment, requested through the slos[] list in its
+# values file (the airframe-application chart renders one XR per entry, fields flat under spec next to
+# environmentRef). The composition wraps Sloth, so the schema is small: Sloth owns the compliance window
+# and computes the multi-window burn-rate alerts (page and ticket tiers) from objective alone.
 apiVersion: apiextensions.crossplane.io/v2
 kind: CompositeResourceDefinition
 metadata:
@@ -34,15 +16,10 @@ spec:
     kind: SLO
     plural: slos
     singular: slo
-    # No shortNames - `slo`/`slos` collide with Sloth's own CRD, which claims
-    # both as `categories` (not shortNames) on `prometheusservicelevels`.
-    # Confirmed live: `kubectl get slo` resolved to Sloth's category grouping
-    # instead of this resource's shortname and 404'd looking for a
-    # PrometheusServiceLevel that didn't exist yet - use `kubectl get
-    # slos.catalog.hangar.io` (or plain `slos`, which is this resource's actual
-    # plural, not a category, and wins unambiguously) instead.
+    # No shortNames: Sloth's PrometheusServiceLevel claims `slo` and `slos` as categories, so
+    # `kubectl get slo` resolves to Sloth's. Use `kubectl get slos.catalog.hangar.io`.
   scope: Namespaced
-  # Review C13: deterministic Composition choice for an XR that names none (there is one per kind).
+  # Deterministic Composition choice for an XR that names none (there is one per kind).
   defaultCompositionRef:
     name: slos.catalog.hangar.io
   versions:
@@ -134,16 +111,27 @@ spec:
                         http_requests_total). For latency, the histogram's
                         base name without the _bucket/_count/_sum suffix.
                       minLength: 1
+                      pattern: '^[a-zA-Z_:][a-zA-Z0-9_:]*$'
                     totalFilter:
                       type: string
-                      description: PromQL label-matcher fragment selecting all eligible events.
+                      description: >-
+                        PromQL label-matcher fragment selecting all eligible
+                        events: a comma-separated list of label="value"
+                        matchers (=, !=, =~, !~; double-quoted values), nothing
+                        else. The composition adds the SLO's own namespace as a
+                        matcher on every query, so a `namespace` or `__name__`
+                        matcher is refused and the SLO can only read its own
+                        namespace's series.
                       minLength: 1
+                      pattern: '^\s*[a-zA-Z_][a-zA-Z0-9_]*\s*(=~|!~|!=|=)\s*"([^"\\\r\n]|\\.)*"(\s*,\s*[a-zA-Z_][a-zA-Z0-9_]*\s*(=~|!~|!=|=)\s*"([^"\\\r\n]|\\.)*")*\s*$'
                     errorFilter:
                       type: string
                       description: >-
                         PromQL label-matcher fragment selecting bad/error
-                        events. Required when type == availability.
+                        events, in the same restricted form as totalFilter.
+                        Required when type == availability.
                       minLength: 1
+                      pattern: '^\s*[a-zA-Z_][a-zA-Z0-9_]*\s*(=~|!~|!=|=)\s*"([^"\\\r\n]|\\.)*"(\s*,\s*[a-zA-Z_][a-zA-Z0-9_]*\s*(=~|!~|!=|=)\s*"([^"\\\r\n]|\\.)*")*\s*$'
                     latencyThreshold:
                       type: string
                       description: >-

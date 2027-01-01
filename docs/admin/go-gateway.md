@@ -1224,13 +1224,14 @@ and an environment with **more than one namespace** (an SLO covers exactly its o
 
 ### What the platform bounds (settings, each refused above its maximum)
 
-Go only; Python bounds none of these. The defaults are the safe ones. `XR_REGIONS` (`us-east-1`), `XR_VPC_CIDRS` (none: the platform's own network; an agent cannot choose one), `XR_SLACK_CHANNELS` (none: the channel of a RolloutWatch is not an agent's to choose),
+Go only; Python bounds none of these. The defaults are the safe ones. `XR_REGIONS` (`us-east-1`), `XR_VPC_CIDRS` (none: the platform's own network; an agent cannot choose one),
 `XR_SLO_LABELS` (above), `XR_DB_SIZES` (`small,medium`), `XR_MAX_DB_STORAGE_GIB` (64, at most the XRD's 256), `XR_MAX_CONSUMERS` (3, at most the XRD's 10), `XR_ALLOW_UNPROTECTED_DB` (off: `protect: false` is refused and a database request carries `protect: true`),
 `XR_ALLOW_EMPTY_ON_DELETE` (off: `emptyOnDelete: true` is refused): deleting or emptying data is a person's change.
+`XR_SLACK_CHANNELS` is gone since `gateway-go-v0.15.0`, with the `notifications` field of a RolloutWatch that it bounded: the gateway no longer reads it, and a deployment that still sets it starts as before.
 
 ### The field tables are held to the XRDs
 
-`gateway/internal/airframe/testdata/xrds/*.yaml` are copies of the six XRDs (Airframe 4131191). `TestEveryFieldTheTablesAcceptIsInTheXRDAtLeastAsStrict` fails when a table accepts a field the XRD lacks, a different type or pattern, an enum value, a bound looser than the XRD's,
+`gateway/internal/airframe/testdata/xrds/*.yaml` are copies of the six XRDs (Airframe 660bb8e). `TestEveryFieldTheTablesAcceptIsInTheXRDAtLeastAsStrict` fails when a table accepts a field the XRD lacks, a different type or pattern, an enum value, a bound looser than the XRD's,
 an accepted mapping the XRD leaves free-form, or leaves out a field the XRD requires; it found `maxLength: 20` on an `ApplicationEnvironment`'s `env` and four required fields the first tables did not name.
 
 ### A pending request is not repeated

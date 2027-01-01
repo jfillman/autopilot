@@ -1,4 +1,4 @@
-# Cloud-dependency XRD (2026-10-24): a managed PostgreSQL server with one database - Amazon RDS for
+# Cloud-dependency XRD: a managed PostgreSQL server with one database - Amazon RDS for
 # PostgreSQL or Azure Database for PostgreSQL Flexible Server - stood up and torn down on request like the
 # cloud targets (docs/user/cloud-dependencies.md). The in-cluster counterpart is PostgreSQL (CloudNativePG,
 # a `components:` entry); this one is for workloads that run outside the cluster (Lambda, ECS, Container
@@ -32,7 +32,7 @@ spec:
     plural: managedpostgresqls
     singular: managedpostgresql
   scope: Namespaced
-  # Review C13: deterministic Composition choice for an XR that names none (there is one per kind).
+  # Deterministic Composition choice for an XR that names none (there is one per kind).
   defaultCompositionRef:
     name: managedpostgresqls.catalog.hangar.io
   versions:

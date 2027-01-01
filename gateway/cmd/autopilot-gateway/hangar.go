@@ -263,15 +263,14 @@ func airframeFromEnv(env func(string) string, h *hangarSettings) error {
 }
 
 var (
-	regionName   = regexp.MustCompile(`\A[a-z]{2}(-[a-z]+)+-[0-9]\z`)
-	vpcCIDR      = regexp.MustCompile(`\A10\.([0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])\.0\.0/16\z`)
-	slackChannel = regexp.MustCompile(`\A[#A-Za-z0-9._-]{1,80}\z`)
+	regionName = regexp.MustCompile(`\A[a-z]{2}(-[a-z]+)+-[0-9]\z`)
+	vpcCIDR    = regexp.MustCompile(`\A10\.([0-9]|[1-9][0-9]|1[0-9][0-9]|2[0-4][0-9]|25[0-5])\.0\.0/16\z`)
 )
 
 // xrPolicyFromEnv reads the bounds the platform puts on what xr.request may ask for (Go only; Python bounds nothing). Each has a safe
 // default, and a value above the XRD's own maximum stops the start:
 //
-//	XR_REGIONS (us-east-1), XR_VPC_CIDRS (none: the platform's own network), XR_SLACK_CHANNELS (none), XR_DB_SIZES (small,medium),
+//	XR_REGIONS (us-east-1), XR_VPC_CIDRS (none: the platform's own network), XR_DB_SIZES (small,medium),
 //	XR_MAX_DB_STORAGE_GIB (64, at most 256), XR_MAX_CONSUMERS (3, at most 10), XR_ALLOW_UNPROTECTED_DB (0: protect: false is refused)
 //	XR_ALLOW_EMPTY_ON_DELETE (0: emptyOnDelete: true is refused) and XR_SLO_LABELS (job, service, route, method, code, status_code, le: the only
 //	labels an SLO's matchers may select on, never one that names a namespace).
@@ -293,9 +292,6 @@ func xrPolicyFromEnv(env func(string) string, p *airframe.XRPolicy) error {
 		return err
 	}
 	if p.VPCCidrs, err = listOf("XR_VPC_CIDRS", vpcCIDR); err != nil {
-		return err
-	}
-	if p.SlackChannels, err = listOf("XR_SLACK_CHANNELS", slackChannel); err != nil {
 		return err
 	}
 	if p.SLOLabels, err = listOf("XR_SLO_LABELS", regexp.MustCompile(`\A[a-zA-Z_][a-zA-Z0-9_]{0,63}\z`)); err != nil {
