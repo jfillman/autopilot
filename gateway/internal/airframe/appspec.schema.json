@@ -901,7 +901,7 @@
         "notifications": {
           "type": "object",
           "additionalProperties": false,
-          "description": "AI-triage diagnosis notifications, threaded into the RolloutWatch XR this chart renders unconditionally.",
+          "description": "Deprecated and ignored: the chart renders nothing from it. Still accepted so values files that carry it stay valid.",
           "properties": {
             "slack": {
               "type": "object",
@@ -910,15 +910,15 @@
                 "enabled": {
                   "type": "boolean",
                   "default": false,
-                  "description": "Turns this feature on."
+                  "description": "Deprecated and ignored."
                 },
                 "channel": {
                   "type": "string",
-                  "description": "e.g. #your-channel. Optional; the webhook's own configured default is used otherwise.",
+                  "description": "Deprecated and ignored.",
                   "default": ""
                 }
               },
-              "description": "Slack notification settings for AI-triage diagnosis."
+              "description": "Deprecated and ignored."
             }
           },
           "x-hangar-owner": "human",
@@ -3872,43 +3872,18 @@
                       "properties": {
                         "appName": {
                           "type": "string",
-                          "description": "The app this watches - also airframe-application's own release name, the Rollout's metadata.name in this XR's own namespace (extra- resources match_name), and the GitHub repo name (gitops-<appName> / <appName>) the Composition derives GitOps/source coordinates from. Always equal to this XR's own metadata.name in practice (airframe-application's chart sets both identically) but declared explicitly rather than re-derived from metadata.name, so the Composition never has to assume that invariant holds.",
+                          "description": "The app this watches: airframe-application's release name, and the Rollout's metadata.name in this XR's own namespace. The chart sets it equal to this XR's metadata.name; it is declared so the Composition never has to assume that.",
                           "minLength": 1
                         },
                         "cluster": {
                           "type": "string",
-                          "description": "Which cluster this app is deployed to: its name in the cluster registry (e.g. \"example-prod\", an example). Used, together with env, to derive the GitOps manifest path (<cluster>/<env>/values.yaml) a dispatched diagnosis Job opens its fix PR against.",
+                          "description": "Which cluster this app is deployed to: its name in the cluster registry (e.g. \"example-prod\", an example).",
                           "minLength": 1
                         },
                         "env": {
                           "type": "string",
                           "description": "Which environment within that cluster - e.g. \"prod\"/\"staging\". Same DNS-1123-pattern convention as ApplicationEnvironment's own spec.env (not repeated here as a literal pattern - this field is only ever chart-templated from airframe-application's own .Values.envName, which ApplicationEnvironment's XRD already validates upstream).",
                           "minLength": 1
-                        },
-                        "notifications": {
-                          "type": "object",
-                          "description": "Where a completed diagnosis gets reported, beyond the XR's own status/events (function-rollout-watcher's own README) and whatever HolmesGPT did on its own (GitHub PR, if it opened one). Optional and omitted entirely by airframe-application's chart unless a developer set notifications.slack.enabled: true in their values.yaml - same shape/opt-in convention as platform-cicd's own cicd.yaml notifications.slack.{enabled,channel}, deliberately not a new one. See that chart's own notify-external-secret.yaml for where the actual webhook URL comes from (never a plain spec field - it's a credential).",
-                          "properties": {
-                            "slack": {
-                              "type": "object",
-                              "description": "Slack-specific notification settings - the only channel this XRD supports today, mirroring platform-cicd's own cicd.yaml notifications.slack shape rather than a new convention.",
-                              "required": [
-                                "enabled"
-                              ],
-                              "properties": {
-                                "enabled": {
-                                  "type": "boolean",
-                                  "description": "Whether a completed diagnosis posts to Slack. The webhook URL itself is never a spec field (it's a credential) - see notify-external-secret.yaml for where it actually comes from."
-                                },
-                                "channel": {
-                                  "type": "string",
-                                  "description": "Optional Slack channel override (e.g. \"#your-channel\") - only takes effect if the workspace's webhook app allows overriding its own configured default channel."
-                                }
-                              },
-                              "additionalProperties": false
-                            }
-                          },
-                          "additionalProperties": false
                         }
                       },
                       "additionalProperties": false

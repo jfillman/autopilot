@@ -31,7 +31,7 @@ env:
   CLEARANCE_REF: v0.74.0
   # The contracts the generators and tests read, PINNED to commits (a tag push must not depend on whatever main is that minute). Bump them
   # on purpose: `gh api repos/jfillman/airframe/commits/main --jq .sha` (and glidepath), change the two lines, and let the gates run on the PR.
-  AIRFRAME_REF: c55f5b6d65e25ab99db41aaacc9f67085d9963c7
+  AIRFRAME_REF: 660bb8ea5b92e02bc577e46e81c0e38d01e6e682
   GLIDEPATH_REF: 75af684aa52cb95bd0f606af81059f357a987924
   IMAGE: ghcr.io/jfillman/autopilot-gateway-go
 permissions:
