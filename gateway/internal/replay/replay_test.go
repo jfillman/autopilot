@@ -217,9 +217,7 @@ func newReplayer(t testing.TB) *replayer {
 // real core. The corpus itself is Clearance's and stays as recorded; a line is listed here only with its reason.
 var decidedDifferentlySince = map[string]string{
 	"tests/test_cicd_scope.py::test_denied_cicd_change_carries_the_gp_scope_rule_and_hint[flight-env-added]": "the Flight environment hint names the proposing tools",
-	"tests/test_cicd_scope.py::test_a_new_cicd_yaml_is_a_human_change":                                       "a new environment's cluster and production are propose",
 	"tools/golden/test_fixture_calls.py::test_cicd_scope_probe[2]":                                           "the Flight environment hint names the proposing tools",
-	"tools/golden/test_fixture_calls.py::test_cicd_scope_probe[9]":                                           "the Flight environment hint names the proposing tools",
 }
 
 func (r *replayer) fail(l line, what string, got, want any) {

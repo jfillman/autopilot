@@ -23,7 +23,7 @@ from autopilot.engine.tiers import Tier
 from autopilot.hangar_tools import HANGAR
 
 PR = {"repo": "jfillman/flight-api", "branch": "agent/t-1", "title": "fix probe",
-      "files": [{"path": "charts/values.yaml", "content": "x"}]}
+      "files": [{"path": "charts/values.yaml", "before": "", "content": "x"}]}
 
 
 class Switch:

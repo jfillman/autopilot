@@ -22,7 +22,7 @@ from autopilot.airframe_api import AirframeError, KubeReader, PathRefused, path_
 from autopilot.backends import Backends, FakeArtifacts, FakeArgo, FakeGit, FakeHuman, FakeRead, FakeRuns
 from autopilot.gateway import TOOLS, hangar_gateway
 from autopilot.engine.dispatch import Denied
-from coreenv import merge_patch, scope_problems
+from coreenv import merge_patch, scope_problems, whole_file
 from autopilot.engine.server import create_server
 from autopilot.engine.tiers import Tier
 
@@ -312,7 +312,8 @@ GATED["pipelines"]["ci"]["steps"] += [{"stage": "test", "env": "dev"}, {"stage":
 
 
 def as_file(f):
-    return {"path": f["path"], "op": f["op"], "before": yaml.safe_dump(f["before"]), "content": f["content"]}
+    assert f["op"] == "merge-patch"
+    return whole_file(f["path"], f["before"], f["content"])
 
 
 @pytest.mark.parametrize("example", ["parachute", "mynewpythonapp", "app-provisioner"])

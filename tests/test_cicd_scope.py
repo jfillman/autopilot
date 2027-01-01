@@ -17,7 +17,7 @@ import yaml
 
 from autopilot import airframe_plan as ap
 import contractsrv
-from coreenv import CoreProcess, core_decide, merge_patch
+from coreenv import CoreProcess, core_decide, merge_patch, scope_problems, whole_file
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -232,25 +232,31 @@ def test_every_problem_is_returned_not_just_the_first(gw):
 
 
 def test_a_new_cicd_yaml_is_a_human_change(gw):
-    # No `before`: a new file. Every field is added, and apiVersion/kind/secrets are human fields,
-    # so leaving `before` out never lets more through than sending it.
-    r = call(gw, [{"path": "cicd.yaml", "content": yaml.safe_dump(BASE)}])
+    # An empty `before`: a new file. Every field is added, and apiVersion/kind/secrets are human fields.
+    r = call(gw, [{"path": "cicd.yaml", "before": "", "content": yaml.safe_dump(BASE)}])
     assert r.decision["rule"] == "GP-SCOPE-001"
+    # Leaving `before` out never lets more through than sending it: the core (v0.80.0 on) cannot compare the file and refuses it.
+    r = call(gw, [{"path": "cicd.yaml", "content": yaml.safe_dump(BASE)}])
+    assert not r.ok and r.decision["rule"] == "R020"
 
 
-@pytest.mark.parametrize("content", ["a: [b", "just a string", "- a list"])
-def test_a_cicd_yaml_that_is_not_a_mapping_fails_closed(gw, content):
+# Text that does not parse cannot be compared with the agent's denied fields, which the core (v0.80.0 on) asks first (R020).
+@pytest.mark.parametrize("content,rule", [("a: [b", "R020"), ("just a string", "GP-SCOPE-001"), ("- a list", "GP-SCOPE-001")])
+def test_a_cicd_yaml_that_is_not_a_mapping_fails_closed(gw, content, rule):
     r = call(gw, [{"path": "cicd.yaml", "before": yaml.safe_dump(BASE), "content": content}])
-    assert not r.ok and r.decision["rule"] == "GP-SCOPE-001"
+    assert not r.ok and r.decision["rule"] == rule
 
 
-def test_merge_patch_is_applied_to_the_base_before_the_check(gw, backends):
-    before = yaml.safe_dump(BASE)
-    ok = call(gw, [{"path": "cicd.yaml", "op": "merge-patch", "before": before,
-                    "content": {"build": {"cache": {"enabled": True}}}}])
+def test_a_merge_patch_is_refused_and_its_result_is_what_is_checked(gw, backends):
+    """The core (v0.80.0 on) takes a file's whole new content and no `op`, so an agent applies a patch before it sends the file."""
+    before, patch = yaml.safe_dump(BASE), {"build": {"cache": {"enabled": True}}}
+    op = {"path": "cicd.yaml", "op": "merge-patch", "before": before, "content": patch}
+    assert not call(gw, [op]).ok and backends.git.calls == []
+    assert [p["rule"] for p in scope_problems([op])] == ["GP-SCOPE-001"]
+    ok = call(gw, [whole_file("cicd.yaml", BASE, patch)])
     assert ok.ok, ok.as_dict()
     # null deletes in a merge patch: removing a tighten-only gate falls back to its loose default
-    bad = call(gw, [{"path": "cicd.yaml", "op": "merge-patch", "before": before, "content": {"governance": {"sast": None}}}])
+    bad = call(gw, [whole_file("cicd.yaml", BASE, {"governance": {"sast": None}})])
     assert bad.decision["rule"] == "GP-SCOPE-002"
 
 
@@ -262,7 +268,7 @@ def test_tekton_is_still_denied_whole_by_path(gw, backends):
 
 
 def test_an_unchanged_cicd_yaml_alongside_other_files_is_allowed(gw):
-    r = call(gw, [{"path": "charts/values.yaml", "content": "x"},
+    r = call(gw, [{"path": "charts/values.yaml", "before": "", "content": "x"},
                   {"path": "cicd.yaml", "before": yaml.safe_dump(BASE), "content": yaml.safe_dump(BASE)}])
     assert r.ok, r.as_dict()
 
@@ -293,7 +299,7 @@ SPEC = {"apiVersion": "airframe/v1", "kind": "AppSpec", "app": "parachute", "sta
 def planner_cicd_file(spec, base):
     fc = next(f for f in ap.plan(spec, REG, base_cicd=base).step("app-repo").files if f.path == "cicd.yaml")
     assert fc.op == "merge-patch"
-    return {"path": fc.path, "op": fc.op, "before": yaml.safe_dump(base), "content": fc.content}
+    return whole_file(fc.path, base, fc.content)
 
 
 def planner_call(gw, spec, base):
@@ -314,7 +320,7 @@ def test_planner_cicd_patch_keeps_a_check_ride_already_in_the_file(gw):
     base["pipelines"]["ci"]["steps"].append({"stage": "test", "env": "dev", "role": "check-ride"})
     r = planner_call(gw, SPEC, base)
     assert r.ok, r.as_dict()
-    steps = planner_cicd_file(SPEC, base)["content"]["pipelines"]["ci"]["steps"]
+    steps = yaml.safe_load(planner_cicd_file(SPEC, base)["content"])["pipelines"]["ci"]["steps"]
     assert {"stage": "test", "env": "dev", "role": "check-ride"} in steps
 
 
@@ -327,5 +333,5 @@ def test_planner_puts_flight_envs_in_a_human_step_not_the_agents(gw):
     assert human.gate == "human-merge"
     f = human.files[0]
     r = gw.call("alice", open_(gw), "repo.pr.open", {"repo": "jfillman/parachute", "branch": "agent/plan", "title": "plan",
-                                                     "files": [{"path": f.path, "op": f.op, "before": yaml.safe_dump(f.before), "content": f.content}]})
+                                                     "files": [whole_file(f.path, f.before, f.content)]})
     assert not r.ok and "GP-SCOPE-003" in rules_of(r)
