@@ -25,7 +25,7 @@ Clearance's image, `gateway/Dockerfile`):
 
 It is built on:
 
-- **MCP**: the official Go SDK (`github.com/modelcontextprotocol/go-sdk` v1.8.0): streamable HTTP, stateless, JSON
+- **MCP**: the official Go SDK (`github.com/modelcontextprotocol/go-sdk` v1.9.1): streamable HTTP, stateless, JSON
   responses, a bearer token verified before any tool runs (401 otherwise), protected-resource metadata, `GET /healthz`.
   The tools it carries keep their Python names and result shapes: `tools_list`, `agents_list`, `session_open`, `call`, and
   (S2) `run_finish` and `session_close`; `run.spawn` and `run.close` are tools inside a session (`call`).

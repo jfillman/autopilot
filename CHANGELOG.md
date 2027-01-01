@@ -14,6 +14,9 @@ built), `runtime-v*` and `runtime-<name>-v*`; this file says what each gateway t
 - **Before the cluster's core moves to v0.80.0 or later**, its gateway must be `gateway-go-v0.14.0` or later, which requires `before` for YAML and JSON files: that core refuses such a file without `before`, or with an `op`. A core of v0.75.0 or later does not start without a product domain; the test cores name one.
 - Tests: the replay gives the published corpus Hangar's tool names back (since v0.76.0 it says `forge.*` and `anvil.*`), and two of its four exemptions are gone. The Python tests send `before` and a file's whole new content.
 
+### Changed (MCP Go SDK v1.9.1)
+- The Go gateway's MCP SDK moves from v1.8.0 to v1.9.1. A JSON-RPC error that carries no code of its own is now sent as `-32603` instead of `0`. The gateway uses no setting that v1.9 removed, and serves JSON responses, so the new stream keep-alive does not apply. No tool, result shape or setting changes.
+
 ### Changed (sync the vendored Airframe copies to airframe 660bb8e: RolloutWatch no longer diagnoses)
 - `schemas/appspec.schema.json`, `schemas/airframe-contract.json` and their Go copies in `gateway/internal/airframe/` are airframe `660bb8e` (airframe#194). RolloutWatch only reports the Rollout's phase: its `spec.notifications` is gone from the AppSpec schema's RolloutWatch component, and the chart's `notifications` values key is described as deprecated and ignored (still accepted). `schemas/agentrun.xrd.yaml`, `src/autopilot/vendor/agentrun_compose.py` and `src/autopilot/vendor/airframe_sidecars.py` are unchanged. `AIRFRAME_REF` in both workflows moves with them; `gateway/internal/airframe/testdata/plan.json` is regenerated.
 
