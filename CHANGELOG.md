@@ -5,6 +5,9 @@ built), `runtime-v*` and `runtime-<name>-v*`; this file says what each gateway t
 
 ## Unreleased
 
+### Changed (sync the vendored Airframe copies to airframe 660bb8e: RolloutWatch no longer diagnoses)
+- `schemas/appspec.schema.json`, `schemas/airframe-contract.json` and their Go copies in `gateway/internal/airframe/` are airframe `660bb8e` (airframe#194). RolloutWatch only reports the Rollout's phase: its `spec.notifications` is gone from the AppSpec schema's RolloutWatch component, and the chart's `notifications` values key is described as deprecated and ignored (still accepted). `schemas/agentrun.xrd.yaml`, `src/autopilot/vendor/agentrun_compose.py` and `src/autopilot/vendor/airframe_sidecars.py` are unchanged. `AIRFRAME_REF` in both workflows moves with them; `gateway/internal/airframe/testdata/plan.json` is regenerated.
+
 ### Changed (the gateway checks that an agent worked from the current file)
 - `repo.pr.open` and `repo.pr.open_upper` (Go gateway): a YAML or JSON file (`.yaml`, `.yml`, `.json`, any case) must carry `before`, the file's current content, with an empty text for a new file; for other files it stays optional. Wherever it is sent, it is compared byte for byte with the file at the commit the new branch is built on, before anything is written, so a pull request is never written over a newer file. A difference, a missing `before`, or a file that cannot be read as text (binary, or over 1 MiB) is refused: new rule `GH-BEFORE`. An existing empty file equals an empty `before`.
 - A file entry with an `op` is refused (`GH-FILES`): the gateway writes whole files, so `content` is the complete new content.

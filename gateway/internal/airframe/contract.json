@@ -144,7 +144,7 @@
         "type": "object"
       },
       "notifications": {
-        "description": "AI-triage diagnosis notifications, threaded into the RolloutWatch XR this chart renders unconditionally.",
+        "description": "Deprecated and ignored: the chart renders nothing from it. Still accepted so values files that carry it stay valid.",
         "type": "object"
       },
       "observability": {
@@ -2761,14 +2761,14 @@
     },
     "rolloutwatch": {
       "agentNotes": [
-        "Rendered by function-rollout-watcher (Python, functions/function-rollout-watcher, released by its own workflow). It emits a Normal event only when the observed phase changes, and dispatches at most one diagnosis Job per degraded revision."
+        "Rendered by function-rollout-watcher (Python, functions/function-rollout-watcher, released by its own workflow). It composes nothing, and emits an event only when the observed phase changes (Warning for Degraded or Error)."
       ],
       "conditions": [],
       "kind": "RolloutWatch",
       "outputs": {},
       "owner": "human",
       "role": "observability",
-      "summary": "Watches one app environment's Argo Rollout; on Degraded it dispatches a HolmesGPT diagnosis Job (at most once per revision) and records the phase in status.",
+      "summary": "Watches one app environment's Argo Rollout and records its phase in status.",
       "verify": [
         {
           "check": "The RolloutWatch XR is Ready.",
@@ -3658,10 +3658,10 @@
       "plural": "redis"
     },
     "RolloutWatch": {
-      "agentSummary": "Watches an app's Argo Rollout and runs AI-triage diagnosis on a failed canary.",
+      "agentSummary": "Watches an app's Argo Rollout and reports its phase.",
       "apiVersion": "catalog.hangar.io/v1alpha1",
-      "fieldsDescribed": 10,
-      "fieldsTotal": 10,
+      "fieldsDescribed": 6,
+      "fieldsTotal": 6,
       "file": "rolloutwatch.yaml",
       "group": "catalog.hangar.io",
       "plural": "rolloutwatches"
