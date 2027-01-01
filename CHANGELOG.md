@@ -5,6 +5,16 @@ built), `runtime-v*` and `runtime-<name>-v*`; this file says what each gateway t
 
 ## Unreleased
 
+## gateway-go-v0.15.0
+
+For operators: roll this release out like any image change. There is no database step (no table, column or index changed since `gateway-go-v0.14.0`, so `migrate` finds nothing to do) and no new setting. An agent's `xr.request` for a RolloutWatch may no longer carry `notifications`, and `XR_SLACK_CHANNELS` is no longer read: remove it where you set it; leaving it does no harm. With a Clearance core of v0.76.0 or later, records the core answers with 429 are now kept and sent again instead of being lost.
+
+### Removed (`notifications` in an `xr.request` for a RolloutWatch)
+- Airframe's RolloutWatch has no `spec.notifications` any more (airframe#194), so the Go gateway refuses it as it does any unknown field: `XR-FIELD`, "spec.notifications is not a field xr.request sets for RolloutWatch", with the fields there are. A RolloutWatch request takes `environmentRef`, `appName`, `cluster` and `env`.
+- The setting `XR_SLACK_CHANNELS`, which only bounded that field, is gone. A deployment that still sets it starts as before.
+- The XRD copies the field tables are tested against (`gateway/internal/airframe/testdata/xrds/`) are airframe `660bb8e` (were `4131191`). The SLO's `indicator.metric` is now written as that XRD's pattern plus the gateway's own limit of 200 characters; it accepts the same names as before.
+- The Go image is built with Go 1.27.5 (was 1.26.5).
+
 ### Changed (Clearance moves from v0.74.0 to v0.81.0: the Go and Python clients, the test core and the definition schema)
 - The Clearance pin is now v0.81.0 in `CLEARANCE_REF` of `test.yaml` and `gateway-go-image.yaml`, the Python client wheel in `pyproject.toml` and `uv.lock` (sha256 from the release's `SHA256SUMS`), and `github.com/jfillman/clearance` in `gateway/go.mod` and `go.sum`. It brings the fixes of 0.75.0 to 0.81.0 ([Clearance's changelog](https://github.com/jfillman/clearance/blob/v0.81.0/CHANGELOG.md)). The module path is unchanged.
 - The gateway still imports only Clearance's `client` package. The cluster's Clearance core is upgraded separately.
@@ -19,6 +29,10 @@ built), `runtime-v*` and `runtime-<name>-v*`; this file says what each gateway t
 
 ### Changed (sync the vendored Airframe copies to airframe 660bb8e: RolloutWatch no longer diagnoses)
 - `schemas/appspec.schema.json`, `schemas/airframe-contract.json` and their Go copies in `gateway/internal/airframe/` are airframe `660bb8e` (airframe#194). RolloutWatch only reports the Rollout's phase: its `spec.notifications` is gone from the AppSpec schema's RolloutWatch component, and the chart's `notifications` values key is described as deprecated and ignored (still accepted). `schemas/agentrun.xrd.yaml`, `src/autopilot/vendor/agentrun_compose.py` and `src/autopilot/vendor/airframe_sidecars.py` are unchanged. `AIRFRAME_REF` in both workflows moves with them; `gateway/internal/airframe/testdata/plan.json` is regenerated.
+
+## gateway-go-v0.14.0 and earlier
+
+The entries below were not split per tag.
 
 ### Changed (the gateway checks that an agent worked from the current file)
 - `repo.pr.open` and `repo.pr.open_upper` (Go gateway): a YAML or JSON file (`.yaml`, `.yml`, `.json`, any case) must carry `before`, the file's current content, with an empty text for a new file; for other files it stays optional. Wherever it is sent, it is compared byte for byte with the file at the commit the new branch is built on, before anything is written, so a pull request is never written over a newer file. A difference, a missing `before`, or a file that cannot be read as text (binary, or over 1 MiB) is refused: new rule `GH-BEFORE`. An existing empty file equals an empty `before`.

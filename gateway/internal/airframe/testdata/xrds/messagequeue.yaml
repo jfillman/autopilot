@@ -1,4 +1,4 @@
-# Cloud-dependency XRD (2026-10-24): a managed message queue - Amazon SQS or an Azure Service Bus queue -
+# Cloud-dependency XRD: a managed message queue - Amazon SQS or an Azure Service Bus queue -
 # with a dead-letter queue, stood up and torn down on request like the cloud targets
 # (docs/user/cloud-dependencies.md). One kind for both clouds: `spec.cloud` picks the implementation and
 # can't change afterwards; every other field means the same thing on both.
@@ -33,7 +33,7 @@ spec:
     plural: messagequeues
     singular: messagequeue
   scope: Namespaced
-  # Review C13: deterministic Composition choice for an XR that names none (there is one per kind).
+  # Deterministic Composition choice for an XR that names none (there is one per kind).
   defaultCompositionRef:
     name: messagequeues.catalog.hangar.io
   versions:

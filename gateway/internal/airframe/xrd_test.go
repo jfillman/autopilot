@@ -11,7 +11,7 @@ import (
 )
 
 // The field tables of xr.request are held to the XRDs they come from: testdata/xrds/*.yaml are copies of Airframe's xrds/ at commit
-// 4131191 (the commit the vendored contract was made from). Every field a table accepts must be in its XRD, with the same type, an
+// 660bb8e (the commit the vendored contract was made from). Every field a table accepts must be in its XRD, with the same type, an
 // enum that is a subset, a pattern that is the XRD's, and bounds at least as tight; no accepted object is free-form. A change to an XRD
 // copy, or to a table, that makes them disagree fails here.
 

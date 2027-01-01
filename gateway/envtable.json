@@ -741,13 +741,6 @@
    "note": "What xr.request may ask for (Python bounds nothing; each has a safe default)."
   },
   {
-   "name": "XR_SLACK_CHANNELS",
-   "python": "",
-   "go": "serve",
-   "class": "new",
-   "note": "What xr.request may ask for (Python bounds nothing; each has a safe default)."
-  },
-  {
    "name": "XR_SLO_LABELS",
    "python": "",
    "go": "serve",

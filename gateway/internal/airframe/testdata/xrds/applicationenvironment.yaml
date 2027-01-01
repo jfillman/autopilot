@@ -1,46 +1,28 @@
-# Second Bootstrap-tier XRD - idp/docs/service-catalog-design.md Item 3. Given an app
-# (already onboarded via NodeJSApplication) and an env name, commits that env's
-# <cluster>/<env>/values.yaml into the app's own gitops-<appName> repo and a
-# tenants/<appName>/<env>/identity.yaml entry into gitops-cluster-dev-tenants - read by
-# that repo's tenant-onboarding ApplicationSet to render the real deployment
-# Application via airframe-application (Airframe's shared chart). Pure
-# provider-github, no live cluster credential - same mechanism as NodeJSApplication.
+# ApplicationEnvironment: one deploy environment (staging, prod, or any team-chosen name) of an
+# app that is already onboarded, on one upper cluster. Bootstrap tier: it runs on the dev cluster
+# and only writes files to GitHub (provider-github), with no credential for the target cluster.
 #
-# apiextensions.crossplane.io/v2 (not v1) for real namespaced-XR support, same as
-# NodeJSApplication/SLO.
+# What it writes, once spec.cluster passes the cluster-registry gate (type: upper,
+# crossplaneReady: "true"):
+#   - <cluster>/<env>/values.yaml in the app's gitops repo, a create-once scaffold;
+#   - tenants/<appName>/<env>/identity.yaml and tenants/<appName>/identity.yaml in the target
+#     cluster's tenants repo, which that cluster's tenant-onboarding and tenant-appprojects
+#     ApplicationSets read to render the environment's Application and AppProject;
+#   - the shared and per-environment SecretStore requests in that tenants repo's xr-requests/;
+#   - <cluster>/<env>/configmap/kustomization.yaml when spec.configMapGenerator is true.
+# It also composes a Usage that blocks deleting the app while this environment exists.
 #
-# spec.cluster (added 2026-08-15, a real second upper-env cluster - kind-prod - now
-# exists to build and test against): required, no enum. Gated via a real Crossplane
-# extra-resources lookup against the new cluster registry
-# (gitops-cluster-dev/00-bootstrap/cluster-registry/) instead - must resolve to
-# type: upper + crossplaneReady: "true", or the Composition creates nothing and
-# reports ClusterReady: False. No enum here deliberately: enum values would need an
-# XRD schema bump (a catalog-maintainer action) for what's otherwise a routine
-# cluster-admin fleet operation - same reasoning NodeJSApplication's future
-# devCluster field will use, mixing those two concerns is exactly what the registry
-# exists to avoid. type: dev is explicitly rejected, not just type: upper accepted -
-# gitops-strategy.md §10 scopes gitops-<app-name> (which this XRD writes into) to
-# upper environments only; dev envs belong to the separate platform/envs/-live-read
-# mechanism. See service-catalog-design.md §0 "Where Crossplane runs across a
-# multi-cluster fleet" for the full reasoning.
+# A dev cluster is refused on purpose: the app's gitops repo holds upper environments only, and dev
+# environments come from Glidepath's envs/ files instead. The gate reads the registry, not an
+# enum, so adding a cluster is a registry change, not an XRD change.
 #
-# No spec.rollout / image seed: this platform's CICD control plane isn't running on
-# kind-dev yet (same gap NodeJSApplication already reports via CicdOnboarded), so
-# there's no real image to deploy at XR-creation time. The Composition bootstraps an
-# identity-only values.yaml (the chart renders no workload until a release sets an image) - see
-# compositions/applicationenvironment/templates/status/status.yaml for the conditions this
-# XR does report (ClusterReady, AppResolved); whether a workload is up is the target
-# cluster's Rollout, which this XR cannot observe - rather than rendering a Rollout that
-# would sit in permanent ImagePullBackOff.
+# The environment's workload runs on the target cluster, where this XR cannot see it, so its
+# conditions are ClusterReady and AppResolved, never "deployed". The values.yaml it seeds is
+# identity only; nothing renders until a release (Glidepath's release.yaml) names an image.
 #
-# Naming convention (not CEL-enforced, matching NodeJSApplication's precedent of not
-# enforcing any naming relationship between an XR and what it creates): name this XR
-# <appName>-<cluster>-<env> - the exact deterministic string every Attached-tier XR
-# (SLO today; future Redis/OAuthServer) independently computes via airframe-application's
-# own environmentRef helper (charts/airframe-application/templates/_helpers.tpl) when
-# stamping spec.environmentRef.name onto itself. spec.appName/spec.env stay the real
-# source of truth the Composition reads - this XR's own metadata.name is never parsed
-# back apart.
+# Name the XR <appName>-<cluster>-<env>: the chart's environmentRef helper computes that same
+# string and stamps it into every attached XR's spec.environmentRef.name. Nothing parses the name
+# back; spec.appName, spec.cluster and spec.env are the source of truth.
 apiVersion: apiextensions.crossplane.io/v2
 kind: CompositeResourceDefinition
 metadata:
@@ -57,7 +39,7 @@ spec:
     plural: applicationenvironments
     singular: applicationenvironment
   scope: Namespaced
-  # Review C13: deterministic Composition choice for an XR that names none (there is one per kind).
+  # One Composition per kind, so an XR that names none always gets this one.
   defaultCompositionRef:
     name: applicationenvironments.catalog.hangar.io
   versions:
@@ -123,60 +105,42 @@ spec:
                     the AppResolved condition: True once it names a real app,
                     False/AppNotFound when it does not (a typo, or an env requested
                     before its app exists - retried every reconcile, no edit needed
-                    once the app appears). It also drives a real
-                    protection.crossplane.io Usage this env's own Composition
-                    composes (spec.of = the resolved app, spec.by = this env) -
-                    blocks that app's deletion while this env still exists, closing
-                    the AppProject/Application deletion-ordering bug
-                    (idp/docs/service-catalog-design.md §0). The Usage is rendered
-                    only once the name resolves (there is nothing to protect
-                    before), and kept as observed through a transient empty lookup
-                    so protection never flaps off. Unlike spec.cluster, an
+                    once the app appears). Once resolved, the Composition also
+                    composes a protection.crossplane.io Usage (spec.of = the
+                    resolved app) that blocks deleting that app while this env
+                    still exists, and keeps it through a transient empty lookup so
+                    protection never flaps off. Unlike spec.cluster, an
                     unresolved appName does not block the RepositoryFile writes:
-                    they target the app's gitops-<appName> repo and fail loudly on
-                    their own (visible via kubectl describe) if that repo doesn't
-                    exist either.
+                    they target the app's gitops repo and fail on their own
+                    (visible via kubectl describe) if that repo doesn't exist
+                    either.
                   minLength: 1
                 cluster:
                   type: string
                   description: >-
                     Which upper-env cluster to deploy this env onto: its name in the
-                    cluster registry (e.g. "example-prod", an example). Checked live against the cluster registry
-                    (gitops-cluster-dev/00-bootstrap/cluster-registry/) via a
-                    Crossplane extra-resources lookup: must resolve to a
-                    ConfigMap with type: upper and crossplaneReady: "true", or
-                    the Composition creates nothing and reports
-                    ClusterReady: False rather than partially succeeding. A dev
-                    cluster is a structural rejection, not just an unlikely
-                    input - see this XRD's own header comment.
+                    cluster registry (e.g. "example-prod", an example). Checked live
+                    against the registry's ConfigMap of that name in
+                    crossplane-system (Crossplane extra-resources lookup): it must
+                    have type: upper and crossplaneReady: "true", or the
+                    Composition creates nothing and reports ClusterReady: False
+                    rather than partially succeeding. A dev cluster is always
+                    refused: dev environments are not written to the app's gitops
+                    repo.
                   minLength: 1
                 env:
                   type: string
                   description: >-
                     Which environment this is within the target cluster -
                     "staging"/"prod", or any team-chosen name (e.g. "qa",
-                    "perf", "demo-2"). Previously a closed enum of exactly
-                    dev/staging/prod (2026-08-13); opened up 2026-08-15 once
-                    tracing every real consumer - this Composition's own
-                    template, the tenant-onboarding ApplicationSet, and the
-                    AppProject's own destinations wildcard
-                    (app-<appName>-*) - confirmed nothing branches on the
-                    specific value, it was always pure path/name
-                    interpolation, not encoded business logic. Constrained by
-                    pattern (not free-form) instead, since this value becomes
-                    a literal Kubernetes namespace-name segment
-                    (app-<appName>-<env>) and a git path segment
-                    (<cluster>/<env>/values.yaml,
-                    tenants/<appName>/<env>/identity.yaml) - a value
-                    Kubernetes' own namespace-name rule (DNS-1123 label)
-                    would reject should fail here, at XR admission with a
-                    clear message, not downstream as an ArgoCD sync failure
-                    or a malformed path. maxLength: 20 is a conservative
-                    budget so app-<appName>-<env> has room to stay under
-                    Kubernetes' 63-char namespace limit - does not by itself
-                    bound appName, though (NodeJSApplication's own XRD has no
-                    length limit on its name today - a pre-existing gap, not
-                    introduced here).
+                    "perf", "demo-2"). Nothing branches on the value: it becomes
+                    a namespace-name segment (app-<appName>-<env>) and a git path
+                    segment (<cluster>/<env>/values.yaml,
+                    tenants/<appName>/<env>/identity.yaml), so it must be a
+                    DNS-1123 label and is checked here, at admission, rather than
+                    failing later as an ArgoCD sync error or a malformed path.
+                    At most 20 characters; together with appName at most 58 (see
+                    the rule on spec), so the namespace stays under 63.
                   pattern: "^[a-z0-9]([-a-z0-9]*[a-z0-9])?$"
                   minLength: 1
                   maxLength: 20
@@ -195,9 +159,9 @@ spec:
                     The chart this environment renders, when it is not the cluster's default (glidepath ADR-0023):
                     written into tenants/<appName>/<env>/identity.yaml's chart block, which the tenant-onboarding
                     ApplicationSet reads, falling back to cluster-defaults.yaml for each field left out. Set by
-                    Glidepath's flight-chart-sync PR on this request file, from the app's cicd.yaml. Lives here,
-                    not as a direct edit of identity.yaml, because this Composition owns that file and its
-                    reconcile reverted the direct edit (2026-10-08, gate-api staging).
+                    Glidepath's flight-chart-sync PR on this request file, from the app's cicd.yaml. It lives here
+                    and not as an edit of identity.yaml because this Composition owns that file and would revert
+                    a direct edit.
                   properties:
                     repoURL:
                       type: string
@@ -212,11 +176,9 @@ spec:
                       type: string
                       description: Git ref or chart version to render.
                   # No `additionalProperties: false` here: a CRD structural schema forbids it next to
-                  # `properties` ("additionalProperties and properties are mutual exclusive"), and Crossplane
-                  # could not apply the generated CRD for 9 days (2026-09-30 -> 2026-10-09, XRD generation 4 vs
-                  # CRD generation 1, only an EstablishComposite warning event on the XRD). Unknown fields under
-                  # chart are pruned by the API server anyway, and `airframe-validate --xr` rejects them
-                  # pre-merge (it strictifies every object itself). tools/test_xr_validate.py now lints for it.
+                  # `properties`, and Crossplane then silently fails to apply the generated CRD.
+                  # tools/test_xr_validate.py lints every XRD for it. Unknown fields under chart are pruned by
+                  # the API server anyway, and `airframe-validate --xr` rejects them pre-merge.
                 configMapGenerator:
                   type: boolean
                   default: false
@@ -232,4 +194,19 @@ spec:
                     Tower's Config tab. Leave it off if the app has no config
                     files. Written to tenants/<appName>/<env>/identity.yaml,
                     where the tenant-onboarding ApplicationSet reads it.
+                clearanceGate:
+                  type: boolean
+                  default: false
+                  description: >-
+                    Ask for this environment's Application to be gated. On,
+                    the tenant-onboarding ApplicationSet marks the
+                    environment's Application with the opt-in annotation the
+                    cluster's gate agent looks for and lets that agent
+                    switch the Application's source. Off (the default), the
+                    environment is not marked and nothing about it changes.
+                    This only requests the gate: a cluster whose gate agent
+                    or opt-in is not turned on ignores it, and a platform
+                    rule may protect an environment whatever this says.
+                    Written to tenants/<appName>/<env>/identity.yaml, where
+                    the tenant-onboarding ApplicationSet reads it.
           required: ["spec"]

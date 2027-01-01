@@ -126,7 +126,7 @@ type rule struct {
 	// global: the name is one the cloud holds for everyone (a bucket, a storage account, a server, a queue, a resource group): it
 	// must also belong to this app by the longest-owner rule (BuiltXR.CheckOwners), decided from the apps the tenants repository lists.
 	global bool
-	// policy names the platform setting that bounds the value (XRPolicy): region, vpc, slack, dbsize, storage, protect, emptyOnDelete.
+	// policy names the platform setting that bounds the value (XRPolicy): region, vpc, dbsize, storage, protect, emptyOnDelete.
 	policy string
 	// selector: a mapping of label to value that this gateway writes as a Prometheus matcher list; the agent supplies no selector
 	// syntax. ownApp says one of the values must name the app's own.
@@ -218,10 +218,6 @@ var kindFields = map[string]*rule{
 		"appName":        s(`[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?`, ""),
 		"cluster":        s(`[A-Za-z0-9][A-Za-z0-9._-]{0,62}`, ""),
 		"env":            s(`[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?`, ""),
-		"notifications": obj(map[string]*rule{"slack": obj(map[string]*rule{
-			"enabled": b(),
-			"channel": pol(s(`[#A-Za-z0-9._-]{1,80}`, ""), "slack"),
-		}, "enabled")}),
 	}),
 	"SLO": obj(map[string]*rule{
 		"environmentRef": obj(map[string]*rule{"name": s(`[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?`, "")}, "name"),
@@ -229,7 +225,7 @@ var kindFields = map[string]*rule{
 		"objective":      {t: tNumber, min: 0, max: 100, ranged: true, exclMin: true},
 		"indicator": obj(map[string]*rule{
 			"type":             se("availability", "latency"),
-			"metric":           s(`[a-zA-Z_:][a-zA-Z0-9_:]{0,199}`, ""),
+			"metric":           &rule{t: tString, re: regexp.MustCompile(`\A(?:[a-zA-Z_:][a-zA-Z0-9_:]*)\z`), maxLen: 200},
 			"totalFilter":      &rule{t: tSelector, selector: true},
 			"errorFilter":      &rule{t: tSelector, selector: true},
 			"latencyThreshold": s(`[0-9]{1,6}(\.[0-9]{1,6})?`, ""),
@@ -795,11 +791,10 @@ func asFloat(v any) (float64, bool) {
 // -- platform settings ---------------------------------------------------------------------------------------------------------
 
 // XRPolicy are the bounds the platform puts on what an agent may request, each refused above its maximum. The defaults are the
-// safe ones: nothing that deletes or empties data, no network of the agent's choosing, no chat channel, small databases.
+// safe ones: nothing that deletes or empties data, no network of the agent's choosing, small databases.
 type XRPolicy struct {
 	Regions            []string // XR_REGIONS: the regions a request may name (default us-east-1, the XRDs' own default)
 	VPCCidrs           []string // XR_VPC_CIDRS: the vpcCidr values a request may name (default none: the platform's default network)
-	SlackChannels      []string // XR_SLACK_CHANNELS: the channels a RolloutWatch may notify (default none)
 	DBSizes            []string // XR_DB_SIZES: the database size classes (default small, medium)
 	MaxStorageGiB      int64    // XR_MAX_DB_STORAGE_GIB: at most 256, the XRD's own largest (default 64)
 	MaxConsumers       int      // XR_MAX_CONSUMERS: consumers of a queue or a bucket, at most 10 (default 3)
@@ -848,10 +843,6 @@ func policyString(name, v, path string, p XRPolicy) error {
 	case "vpc":
 		if !inList(p.VPCCidrs, v) {
 			return badField(path, "is not a network this platform lets an agent choose: leave it out for the platform's own (XR_VPC_CIDRS)")
-		}
-	case "slack":
-		if !inList(p.SlackChannels, v) {
-			return badField(path, "is not a channel this platform lets an agent notify (XR_SLACK_CHANNELS)")
 		}
 	case "dbsize":
 		if !inList(p.DBSizes, v) {

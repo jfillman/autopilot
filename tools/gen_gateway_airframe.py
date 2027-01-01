@@ -329,7 +329,7 @@ FIELDS = {
     "ManagedPostgreSQL": ["cloud", "serverName", "version", "size", "storageGiB", "databaseName", "backupRetentionDays", "allowedCidrs", "protect", "region", "vpcCidr", "location", "resourceGroup"],
     "MessageQueue": ["cloud", "queueName", "fifo", "lockSeconds", "retentionSeconds", "deadLetter", "region", "location", "resourceGroup", "namespaceName", "consumers"],
     "ObjectStorage": ["cloud", "bucketName", "versioning", "emptyOnDelete", "region", "location", "resourceGroup", "storageAccountName", "consumers"],
-    "RolloutWatch": ["environmentRef", "appName", "cluster", "env", "notifications"],
+    "RolloutWatch": ["environmentRef", "appName", "cluster", "env"],
     "SLO": ["environmentRef", "service", "objective", "indicator"],
     "ApplicationEnvironment": ["appName", "cluster", "env", "appType", "configMapGenerator"],
 }
@@ -395,8 +395,8 @@ def xr_cases():
         "totalFilter": {"job": f"{app}", "code": "200"}, "errorFilter": {"code": "500"}}}}, name=f"{app}-slo",
        py_args={**base, "kind": "SLO", "name": f"{app}-slo", "spec": {**slo_spec, "indicator": {**slo_spec["indicator"],
         "totalFilter": f'code="200",job="{app}"', "errorFilter": 'code="500"'}}}, go_denied=SLO_REFUSAL, why=SLO_WHY)
-    xr("a rollout watch", {**base, "kind": "RolloutWatch", "name": f"{app}-watch", "spec": {"environmentRef": {"name": f"{app}-dev-cluster-dev"}, "appName": app, "cluster": "dev-cluster", "env": "dev",
-        "notifications": {"slack": {"enabled": True}}}}, name=f"{app}-watch")
+    xr("a rollout watch", {**base, "kind": "RolloutWatch", "name": f"{app}-watch", "spec": {"environmentRef": {"name": f"{app}-dev-cluster-dev"}, "appName": app, "cluster": "dev-cluster", "env": "dev"}},
+       name=f"{app}-watch")
     xr("a lower application environment (named for it)", {**base, "kind": "ApplicationEnvironment", "spec": {"configMapGenerator": True}}, name=f"{app}-dev-cluster-dev")
     xr("an application environment with its fixed fields stated", {**base, "kind": "ApplicationEnvironment", "spec": {"appName": app, "cluster": "dev-cluster", "env": "dev"}}, name=f"{app}-dev-cluster-dev")
     xr("the default name", {**base, "kind": "ObjectStorage", "spec": {"versioning": False}})
@@ -463,8 +463,7 @@ def xr_cases():
          {"rule": "XR-FIELD", "message": "spec.region is not a region this platform lets an agent choose (XR_REGIONS: us-east-1)", "hint": CAP}),
         ("a network of the agent's choosing", "ManagedPostgreSQL", {"vpcCidr": "10.43.0.0/16"}, f"{app}-db5",
          {"rule": "XR-FIELD", "message": "spec.vpcCidr is not a network this platform lets an agent choose: leave it out for the platform's own (XR_VPC_CIDRS)", "hint": CAP}),
-        ("a chat channel of the agent's choosing", "RolloutWatch", {"environmentRef": {"name": f"{app}-dev-cluster-dev"}, "notifications": {"slack": {"channel": "#anywhere"}}}, f"{app}-w2",
-         {"rule": "XR-FIELD", "message": "spec.notifications.slack.channel is not a channel this platform lets an agent notify (XR_SLACK_CHANNELS)", "hint": CAP}),
+        ("a notification, which a rollout watch does not have", "RolloutWatch", {"environmentRef": {"name": f"{app}-dev-cluster-dev"}, "notifications": {"slack": {"enabled": True}}}, f"{app}-w2", field("RolloutWatch", "notifications")),
         ("a selector that closes the matcher", "SLO", {"environmentRef": {"name": f"{app}-dev-cluster-dev"}, "service": f"{app}-s", "objective": 99,
           "indicator": {"type": "availability", "metric": "m", "totalFilter": "namespace=\"app-other-cicd\"} or {__name__=~\".+\"", "errorFilter": {"code": "5"}}}, f"{app}-slo3",
          SLO_REFUSAL),

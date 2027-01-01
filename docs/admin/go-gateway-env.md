@@ -13,12 +13,12 @@ Columns: **Python** and **Go** are the processes that read it (`serve` the gatew
 | Class | Variables |
 |---|---|
 | Same name, same meaning (Go may be stricter: see the note) | 70 |
-| New in Go (the Python gateway has no such setting) | 29 |
+| New in Go (the Python gateway has no such setting) | 28 |
 | Refused at start by both gateways | 12 |
 | Renamed AUTOPILOT_* at R-10a; the old name is refused by both | 13 |
 | Not carried: Python reads it, Go does not | 2 |
 | Set on the pod and read by no process | 2 |
-| Total | 128 |
+| Total | 127 |
 
 ## Same name, same meaning (Go may be stricter: see the note)
 
@@ -125,7 +125,6 @@ Columns: **Python** and **Go** are the processes that read it (`serve` the gatew
 | `XR_MAX_CONSUMERS` | - | serve | - | What xr.request may ask for (Python bounds nothing; each has a safe default). |
 | `XR_MAX_DB_STORAGE_GIB` | - | serve | - | What xr.request may ask for (Python bounds nothing; each has a safe default). |
 | `XR_REGIONS` | - | serve | - | What xr.request may ask for (Python bounds nothing; each has a safe default). |
-| `XR_SLACK_CHANNELS` | - | serve | - | What xr.request may ask for (Python bounds nothing; each has a safe default). |
 | `XR_SLO_LABELS` | - | serve | - | What xr.request may ask for (Python bounds nothing; each has a safe default). |
 | `XR_VPC_CIDRS` | - | serve | - | What xr.request may ask for (Python bounds nothing; each has a safe default). |
 

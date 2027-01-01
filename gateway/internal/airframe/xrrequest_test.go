@@ -32,9 +32,9 @@ func build(t *testing.T, app, env, kind any, name any, js string) (*BuiltXR, err
 	return BuildXR(XRRequest{App: app, Env: env, Kind: kind, Name: name, Spec: spec(t, js), Namespaces: []string{"app-flight-api-dev"}}, xrReg)
 }
 
-// xrRegOpen is the registry of a platform that lets agents choose a network and a channel.
+// xrRegOpen is the registry of a platform that lets agents choose a network.
 var xrRegOpen = Registry{DevCluster: "dev-cluster", UpperClusters: []string{"up-cluster"}, TenantsRepo: "gitops-tenants", Owner: "acme",
-	XR: XRPolicy{VPCCidrs: []string{"10.43.0.0/16"}, SlackChannels: []string{"#deploys"}}}
+	XR: XRPolicy{VPCCidrs: []string{"10.43.0.0/16"}}}
 
 func buildOpen(t *testing.T, app, kind any, name any, js string) (*BuiltXR, error) {
 	t.Helper()
@@ -241,7 +241,7 @@ func TestEveryDefaultTheCommonRequestsUseStillWorks(t *testing.T) {
 		"ManagedPostgreSQL":      `{"cloud": "aws", "serverName": "flight-api-db", "version": "17", "size": "small", "storageGiB": 32, "databaseName": "orders", "backupRetentionDays": 7, "allowedCidrs": ["10.43.0.0/16", "192.168.4.0/24"], "protect": true, "region": "us-east-1", "vpcCidr": "10.43.0.0/16"}`,
 		"MessageQueue":           `{"queueName": "flight-api-orders", "fifo": false, "lockSeconds": 30, "retentionSeconds": 345600, "deadLetter": {"enabled": true, "maxReceiveCount": 5}, "consumers": [{"awsLambdaTarget": "flight-api-fn", "access": "sendReceive", "trigger": true, "batchSize": 10}]}`,
 		"ObjectStorage":          `{"bucketName": "flight-api-files", "versioning": true, "storageAccountName": "flightapifiles", "consumers": [{"awsLambdaTarget": "flight-api-fn", "access": "read"}]}`,
-		"RolloutWatch":           `{"notifications": {"slack": {"enabled": true, "channel": "#deploys"}}}`,
+		"RolloutWatch":           `{"environmentRef": {"name": "flight-api-dev-cluster-dev"}, "appName": "flight-api", "cluster": "dev-cluster", "env": "dev"}`,
 		"SLO":                    `{"service": "flight-api-svc", "objective": 99.9, "indicator": {"type": "latency", "metric": "http_request_duration_seconds", "totalFilter": {"job": "flight-api"}, "errorFilter": {"code": "500"}, "latencyThreshold": "0.5"}}`,
 		"ApplicationEnvironment": `{"appType": "app"}`,
 	} {
@@ -252,6 +252,22 @@ func TestEveryDefaultTheCommonRequestsUseStillWorks(t *testing.T) {
 		}
 		if e := ReadBackXR(b.Text, b.XR); e != nil {
 			t.Errorf("%s: %v", kind, e)
+		}
+	}
+}
+
+// A RolloutWatch only reports the Rollout's phase: Airframe's XRD has no notifications (airframe#194), so the field is refused by name,
+// whatever it holds, and the refusal lists the fields there are.
+func TestARolloutWatchTakesNoNotifications(t *testing.T) {
+	for _, js := range []string{`{"notifications": {"slack": {"enabled": true, "channel": "#deploys"}}}`, `{"notifications": {"slack": {"enabled": false}}}`, `{"notifications": {}}`, `{"notifications": null}`} {
+		_, err := build(t, "flight-api", "dev", "RolloutWatch", nil, js)
+		var den *core.Denied
+		if !errors.As(err, &den) {
+			t.Errorf("%s: %v", js, err)
+			continue
+		}
+		if den.Rule != "XR-FIELD" || den.Message != "spec.notifications is not a field xr.request sets for RolloutWatch" || den.Hint != "The fields of a RolloutWatch request are appName, cluster, env, environmentRef." {
+			t.Errorf("%s: %+v", js, den)
 		}
 	}
 }
@@ -373,6 +389,12 @@ func TestAnSLOTakesNoSelectorSyntaxAndNoNamespaceMatcher(t *testing.T) {
 	if ind.M["totalFilter"] != `code="200",service="anything"` || ind.M["errorFilter"] != `code="500"` || ind.M["metric"] != "http_requests_total" {
 		t.Fatalf("the matchers the gateway wrote: %v", definitions.Plain(ind))
 	}
+	// the metric's name has the XRD's pattern and the gateway's own limit of 200 characters
+	for n, ok := range map[int]bool{200: true, 201: false} {
+		if _, err := build(t, "flight-api", "dev", "SLO", nil, slo(`"`+strings.Repeat("m", n)+`"`, good, `{"code": "5"}`)); (err == nil) != ok {
+			t.Errorf("a metric name of %d characters: %v", n, err)
+		}
+	}
 	// a namespace or __name__ matcher, by any spelling, is refused at the gateway with the reason, even when the platform's label list allows it
 	reg := xrReg
 	reg.XR = XRPolicy{SLOLabels: []string{"job", "code", "namespace", "__name__", "Namespace", "k8s_namespace_name"}}
@@ -399,7 +421,7 @@ func TestAnSLOTakesNoSelectorSyntaxAndNoNamespaceMatcher(t *testing.T) {
 	}
 }
 
-// What deletes or empties data, picks a network, a channel, a region or a size is the platform's setting, not an agent's.
+// What deletes or empties data, picks a network, a region or a size is the platform's setting, not an agent's.
 func TestWhatDeletesDataOrPicksANetworkIsThePlatformsSetting(t *testing.T) {
 	db := func(js string) (*BuiltXR, error) {
 		return build(t, "flight-api", "dev", "ManagedPostgreSQL", "flight-api-db", js)
@@ -411,9 +433,6 @@ func TestWhatDeletesDataOrPicksANetworkIsThePlatformsSetting(t *testing.T) {
 	}
 	if _, err := build(t, "flight-api", "dev", "ObjectStorage", "flight-api-b", `{"emptyOnDelete": true}`); err == nil {
 		t.Error("emptyOnDelete accepted")
-	}
-	if _, err := build(t, "flight-api", "dev", "RolloutWatch", nil, `{"notifications": {"slack": {"channel": "#anywhere"}}}`); err == nil {
-		t.Error("an arbitrary channel accepted")
 	}
 	if _, err := build(t, "flight-api", "dev", "MessageQueue", "flight-api-q", `{"consumers": [{"awsLambdaTarget": "flight-api-a"}, {"awsLambdaTarget": "flight-api-b"}, {"awsLambdaTarget": "flight-api-c"}, {"awsLambdaTarget": "flight-api-d"}]}`); err == nil {
 		t.Error("four consumers accepted under a default of three")
