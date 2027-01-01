@@ -24,6 +24,8 @@ type Core struct {
 	Latency time.Duration
 	// Down, when set, makes every request fail with 503.
 	Down atomic.Bool
+	// RateLimited, when set, makes every request fail with 429 and a Retry-After longer than the client waits itself.
+	RateLimited atomic.Bool
 
 	mu        sync.Mutex
 	Outcomes  []Outcome
@@ -98,6 +100,11 @@ func (c *Core) pre(w http.ResponseWriter) bool {
 	}
 	if c.Down.Load() {
 		http.Error(w, "down", 503)
+		return true
+	}
+	if c.RateLimited.Load() {
+		w.Header().Set("Retry-After", "60")
+		http.Error(w, `{"error":"over the sender's rate"}`, 429)
 		return true
 	}
 	return false

@@ -39,6 +39,8 @@ CORE_ENV = {
     "CLEARANCE_PROVIDERS": json.dumps([{"name": "autopilot-gateway", "version": "test",
                                         "principals": [GATEWAY_PRINCIPAL], "definitions": True}]),
     **HANGAR_CORE_ENV,
+    # A core of v0.75.0 or later does not start without a product domain. Nothing the gateway does depends on which.
+    "CLEARANCE_PRODUCT_DOMAIN": "clearancehq.dev",
     # Provenance is the core's (tests/test_glidepath_tools.py asks it about an agent's PR): the CI gate's verifier
     # identity, and the platform's bundled definitions, which name the agents' trailers it checks.
     "CLEARANCE_VERIFIERS": "app-*-cicd/pipeline-runner",
@@ -236,3 +238,10 @@ def merge_patch(target: Any, patch: Any) -> Any:
         else:
             out[k] = merge_patch(out.get(k), v)
     return out
+
+
+def whole_file(path: str, base: Any, patch: Any) -> dict[str, Any]:
+    """The `files` entry an agent sends for a merge patch: the file's current content and its whole new content. The core
+    (v0.80.0 on) and the Go gateway refuse an `op`."""
+    import yaml
+    return {"path": path, "before": yaml.safe_dump(base), "content": yaml.safe_dump(merge_patch(base, patch))}

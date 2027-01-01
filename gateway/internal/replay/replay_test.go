@@ -25,6 +25,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"sort"
 	"strings"
 	"testing"
@@ -73,6 +74,16 @@ type line struct {
 	} `json:"compare"`
 }
 
+// corpusNames gives the corpus Hangar's names back. Since Clearance v0.76.0 the published corpus calls the pack "sample" and its two tool
+// families forge.* and anvil.*; the lines are otherwise the ones recorded with the Hangar pack (glidepath.*, airframe.*), which is the
+// bundle the replay's core loads. Only whole words are renamed, so "forged" in a test's name stays.
+var corpusNames = regexp.MustCompile(`\b(?:forge|Forge|anvil|Anvil)\b|"sample"`)
+
+func hangarNames(raw []byte) []byte {
+	to := map[string]string{"forge": "glidepath", "Forge": "Glidepath", "anvil": "airframe", "Anvil": "Airframe", `"sample"`: `"hangar"`}
+	return corpusNames.ReplaceAllFunc(raw, func(b []byte) []byte { return []byte(to[string(b)]) })
+}
+
 func loadCorpus(t testing.TB, dir string) []line {
 	t.Helper()
 	f, err := os.Open(filepath.Join(dir, "golden-corpus.jsonl"))
@@ -90,7 +101,7 @@ func loadCorpus(t testing.TB, dir string) []line {
 			continue // the header: the Python engine's rules and tools
 		}
 		var l line
-		if err := json.Unmarshal(sc.Bytes(), &l); err != nil {
+		if err := json.Unmarshal(hangarNames(sc.Bytes()), &l); err != nil {
 			t.Fatalf("corpus line %d: %v", n, err)
 		}
 		l.n = n
@@ -206,9 +217,7 @@ func newReplayer(t testing.TB) *replayer {
 // real core. The corpus itself is Clearance's and stays as recorded; a line is listed here only with its reason.
 var decidedDifferentlySince = map[string]string{
 	"tests/test_cicd_scope.py::test_denied_cicd_change_carries_the_gp_scope_rule_and_hint[flight-env-added]": "the Flight environment hint names the proposing tools",
-	"tests/test_cicd_scope.py::test_a_new_cicd_yaml_is_a_human_change":                                       "a new environment's cluster and production are propose",
 	"tools/golden/test_fixture_calls.py::test_cicd_scope_probe[2]":                                           "the Flight environment hint names the proposing tools",
-	"tools/golden/test_fixture_calls.py::test_cicd_scope_probe[9]":                                           "the Flight environment hint names the proposing tools",
 }
 
 func (r *replayer) fail(l line, what string, got, want any) {

@@ -23,7 +23,7 @@ URL = os.environ.get("AUTOPILOT_CORE_CONTAINER_URL")
 pytestmark = pytest.mark.skipif(not URL, reason="AUTOPILOT_CORE_CONTAINER_URL is not set (a core container)")
 AGENTS = Path(__file__).resolve().parent / "engine" / "fixtures" / "agents"
 PR = {"repo": "jfillman/flight-api", "branch": "agent/t-1", "title": "fix probe",
-      "files": [{"path": "charts/values.yaml", "content": "x"}]}
+      "files": [{"path": "charts/values.yaml", "before": "", "content": "x"}]}
 
 
 class Auth:

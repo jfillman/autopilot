@@ -72,7 +72,8 @@ func startCore(t testing.TB, bin string, withBundle bool) *coreProc {
 		}
 	}
 	providers, _ := json.Marshal([]map[string]any{{"name": "autopilot-gateway", "version": "test", "principals": []string{gatewayPrincipal}, "definitions": true}})
-	env = append(env, "CLEARANCE_PROVIDERS="+string(providers), "CLEARANCE_AGENTS_DIR="+filepath.Join(root, "agents"))
+	env = append(env, "CLEARANCE_PROVIDERS="+string(providers), "CLEARANCE_AGENTS_DIR="+filepath.Join(root, "agents"),
+		"CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev") // a core of v0.75.0 or later does not start without one
 	if withBundle {
 		src, _ := json.Marshal(map[string]any{"glidepath": map[string]any{"file": filepath.Join(root, "tests", "fixtures", "glidepath-contract.json")}})
 		env = append(env, "CLEARANCE_BUNDLES="+filepath.Join(root, "policy", "hangar", "bundle.json"), "CLEARANCE_BUNDLE_SOURCES="+string(src))

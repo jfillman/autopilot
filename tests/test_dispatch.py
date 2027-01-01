@@ -3,7 +3,7 @@ from datetime import timedelta
 from coreenv import verify_chain
 
 PR = {"repo": "jfillman/flight-api", "branch": "agent/t-1", "title": "fix probe",
-      "files": [{"path": "charts/values.yaml", "content": "x"}]}
+      "files": [{"path": "charts/values.yaml", "before": "", "content": "x"}]}
 
 
 def open_(gw, token="alice", agent="coding-agent", req=None):

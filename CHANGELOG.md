@@ -5,6 +5,15 @@ built), `runtime-v*` and `runtime-<name>-v*`; this file says what each gateway t
 
 ## Unreleased
 
+### Changed (Clearance moves from v0.74.0 to v0.81.0: the Go and Python clients, the test core and the definition schema)
+- The Clearance pin is now v0.81.0 in `CLEARANCE_REF` of `test.yaml` and `gateway-go-image.yaml`, the Python client wheel in `pyproject.toml` and `uv.lock` (sha256 from the release's `SHA256SUMS`), and `github.com/jfillman/clearance` in `gateway/go.mod` and `go.sum`. It brings the fixes of 0.75.0 to 0.81.0 ([Clearance's changelog](https://github.com/jfillman/clearance/blob/v0.81.0/CHANGELOG.md)). The module path is unchanged.
+- The gateway still imports only Clearance's `client` package. The cluster's Clearance core is upgraded separately.
+- `agent-definition.schema.json` (both copies) is the one that release publishes: a new `$id`, and the optional `identity.subjects`.
+- Go gateway: a record or outcome that the core answers with 429 (a core of v0.76.0 or later limits each sender's records) waits in the outbox and is sent again. Before, it was filed as refused, and nothing sent it again.
+- The Go client waits out a 429, and a 503 that carries `Retry-After`, for up to 10 s before its one retry, within the caller's deadline. Such a 503 no longer counts towards the breaker.
+- **Before the cluster's core moves to v0.80.0 or later**, its gateway must be `gateway-go-v0.14.0` or later, which requires `before` for YAML and JSON files: that core refuses such a file without `before`, or with an `op`. A core of v0.75.0 or later does not start without a product domain; the test cores name one.
+- Tests: the replay gives the published corpus Hangar's tool names back (since v0.76.0 it says `forge.*` and `anvil.*`), and two of its four exemptions are gone. The Python tests send `before` and a file's whole new content.
+
 ### Changed (MCP Go SDK v1.9.1)
 - The Go gateway's MCP SDK moves from v1.8.0 to v1.9.1. A JSON-RPC error that carries no code of its own is now sent as `-32603` instead of `0`. The gateway uses no setting that v1.9 removed, and serves JSON responses, so the new stream keep-alive does not apply. No tool, result shape or setting changes.
 

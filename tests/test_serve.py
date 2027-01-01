@@ -152,7 +152,7 @@ def test_no_core_tool_has_a_handler(built):
 
 
 PR = {"repo": "jfillman/flight-api", "branch": "agent/t-1", "title": "fix probe",
-      "files": [{"path": "charts/values.yaml", "content": "x"}]}
+      "files": [{"path": "charts/values.yaml", "before": "", "content": "x"}]}
 
 
 @pytest.mark.parametrize("tool, args", [("catalog.read", {"query": "x"}), ("metrics.query", {"promql": "up"}),
