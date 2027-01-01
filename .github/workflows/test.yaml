@@ -11,7 +11,7 @@ env:
   GLIDEPATH_REF: 75af684aa52cb95bd0f606af81059f357a987924
   # The Clearance core the gateway is tested against: the release whose client pyproject.toml pins
   # (clearance-core-client @ the release wheel URL for that tag). Bump the two together.
-  CLEARANCE_REF: v0.74.0
+  CLEARANCE_REF: v0.81.0
   # The Go gateway (gateway/, A-9) imports Clearance's Go client from the same release: gateway/go.mod requires
   # github.com/jfillman/clearance at this ref. Bump the three together.
 permissions:
@@ -102,6 +102,7 @@ jobs:
           python -c 'import json; [print(f"{k}={v}") for k, v in json.load(open("policy/hangar/core-env.json")).items() if not k.startswith("$")]' > "$RUNNER_TEMP/core.env"
           docker run -d --name clearance-core -p 8089:8080 --env-file "$RUNNER_TEMP/core.env" \
             -v "$PWD/policy/hangar:/etc/clearance/bundles/hangar:ro" -v "$PWD/tech/glidepath/contract:/etc/clearance/sources/glidepath:ro" \
+            -e CLEARANCE_PRODUCT_DOMAIN=clearancehq.dev \
             -e CLEARANCE_BUNDLES=/etc/clearance/bundles/hangar/bundle.json \
             -e 'CLEARANCE_BUNDLE_SOURCES={"glidepath":{"file":"/etc/clearance/sources/glidepath/glidepath-contract.json"}}' \
             -e 'CLEARANCE_PROVIDERS=[{"name":"autopilot-gateway","version":"ci","principals":["autopilot-system/autopilot-gateway"],"definitions":true}]' \

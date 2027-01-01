@@ -1,6 +1,6 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://clearance.hangarplatform.dev/schemas/agent-definition/v1.json",
+  "$id": "https://clearancehq.dev/schemas/agent-definition/v1.json",
   "title": "AgentDefinition",
   "description": "An agent definition: the durable envelope of an agent workload, kept in git and reviewed like any other change. Raising authority means a commit; a run can only narrow what is here. Clearance validates a definition against this schema, decides each pin and tiers a definition change.",
   "type": "object",
@@ -55,6 +55,18 @@
         "serviceAccount": {
           "type": "string",
           "pattern": "^[a-z0-9-]+/[a-z0-9-]+$"
+        },
+        "subjects": {
+          "type": "array",
+          "maxItems": 32,
+          "uniqueItems": true,
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 512,
+            "pattern": "^[^\\s*?\\[\\]]+$"
+          },
+          "description": "Optional: identities, exact strings, by which a gateway that enforces for this agent names it (an Envoy ext_authz or AuthZEN gateway: a SPIFFE ID outside the Kubernetes form, a JWT sub). A SPIFFE ID of the form spiffe://<trust-domain>/ns/<ns>/sa/<sa> needs no entry: it resolves through serviceAccount. Only a provider registered with profile foreign, and whose subjects globs admit the identity, may assert one."
         }
       },
       "if": {

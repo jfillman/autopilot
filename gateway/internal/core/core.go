@@ -429,7 +429,7 @@ func (c *Core) deliver(ctx context.Context, e Entry, required bool) (*int64, err
 	switch {
 	case perr == nil:
 		return &seq, nil
-	case errors.Is(perr, client.ErrCoreUnavailable) || ctx.Err() != nil:
+	case notNow(perr) || ctx.Err() != nil:
 		if required {
 			return nil, &Unreachable{Msg: perr.Error()}
 		}
@@ -445,6 +445,12 @@ func (c *Core) deliver(ctx context.Context, e Entry, required bool) (*int64, err
 		_, err := c.Outbox.Add(context.WithoutCancel(ctx), e, "refused", clipBytes(perr.Error(), 500))
 		return nil, err
 	}
+}
+
+// notNow says the core did not take an entry but will take the same one later: it is unreachable or busy, or this gateway is over its
+// records rate (429, a core of v0.76.0 or later). The entry waits in the outbox; a refusal is for an entry the core will never take.
+func notNow(err error) bool {
+	return errors.Is(err, client.ErrCoreUnavailable) || errors.Is(err, client.ErrRateLimited)
 }
 
 func (c *Core) post(ctx context.Context, e Entry) (int64, error) {
@@ -496,7 +502,7 @@ func (c *Core) Drain(ctx context.Context, limit int) int {
 			_ = c.Outbox.Done(ctx, r.ID, &s)
 			sent++
 			continue
-		case errors.Is(err, client.ErrCoreUnavailable) || ctx.Err() != nil:
+		case notNow(err) || ctx.Err() != nil:
 			return sent
 		case errors.As(err, &api) && r.Entry.Op == "outcome" && api.Status == 409:
 			_ = c.Outbox.Done(ctx, r.ID, nil) // it landed before (the answer was lost)

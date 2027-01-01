@@ -39,6 +39,8 @@ CORE_ENV = {
     "CLEARANCE_PROVIDERS": json.dumps([{"name": "autopilot-gateway", "version": "test",
                                         "principals": [GATEWAY_PRINCIPAL], "definitions": True}]),
     **HANGAR_CORE_ENV,
+    # A core of v0.75.0 or later does not start without a product domain. Nothing the gateway does depends on which.
+    "CLEARANCE_PRODUCT_DOMAIN": "clearancehq.dev",
     # Provenance is the core's (tests/test_glidepath_tools.py asks it about an agent's PR): the CI gate's verifier
     # identity, and the platform's bundled definitions, which name the agents' trailers it checks.
     "CLEARANCE_VERIFIERS": "app-*-cicd/pipeline-runner",

@@ -105,6 +105,31 @@ func TestAnOutcomeTheCoreCannotTakeWaitsAndKeepsOrder(t *testing.T) {
 	}
 }
 
+// A core that is over its rate for this sender (429) wrote nothing and takes the same entry later: it is queued, and a drain that meets
+// one leaves it pending. It is never filed as refused, which nothing sends again.
+func TestARateLimitedEntryWaitsAndIsNotRefused(t *testing.T) {
+	fc := fakecore.New()
+	defer fc.Close()
+	c, ob := newCore(t, fc)
+	fc.RateLimited.Store(true)
+	if seq, err := c.Record(context.Background(), "run.launch", map[string]any{"session": "s-1"}, false); err != nil || seq != nil {
+		t.Fatalf("seq=%v err=%v", seq, err)
+	}
+	if n := c.Drain(context.Background(), 10); n != 0 || ob.Len("pending") != 1 || ob.Len("refused") != 0 {
+		t.Fatalf("drained=%d pending=%d refused=%d", n, ob.Len("pending"), ob.Len("refused"))
+	}
+	fc.RateLimited.Store(false)
+	if n := c.Drain(context.Background(), 10); n != 1 || ob.Len("done") != 1 || len(fc.RecordBodies()) != 1 {
+		t.Fatalf("drained=%d done=%d records=%d", n, ob.Len("done"), len(fc.RecordBodies()))
+	}
+	fc.RateLimited.Store(true)
+	_, err := c.Record(context.Background(), "run.launch", map[string]any{"session": "s-1"}, true)
+	var un *core.Unreachable
+	if !errors.As(err, &un) || un.Refused || ob.Len("pending") != 0 {
+		t.Fatalf("a required record: %v pending=%d", err, ob.Len("pending"))
+	}
+}
+
 func TestARequiredRecordFailsClosedInsteadOfQueueing(t *testing.T) {
 	fc := fakecore.New()
 	defer fc.Close()

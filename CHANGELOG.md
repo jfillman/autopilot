@@ -5,6 +5,15 @@ built), `runtime-v*` and `runtime-<name>-v*`; this file says what each gateway t
 
 ## Unreleased
 
+### Changed (Clearance moves from v0.74.0 to v0.81.0: the Go and Python clients, the test core and the definition schema)
+- The Clearance pin is now v0.81.0 in `CLEARANCE_REF` of `test.yaml` and `gateway-go-image.yaml`, the Python client wheel in `pyproject.toml` and `uv.lock` (sha256 from the release's `SHA256SUMS`), and `github.com/jfillman/clearance` in `gateway/go.mod` and `go.sum`. It brings the fixes of 0.75.0 to 0.81.0 ([Clearance's changelog](https://github.com/jfillman/clearance/blob/v0.81.0/CHANGELOG.md)). The module path is unchanged.
+- The gateway still imports only Clearance's `client` package. The cluster's Clearance core is upgraded separately.
+- `agent-definition.schema.json` (both copies) is the one that release publishes: a new `$id`, and the optional `identity.subjects`.
+- Go gateway: a record or outcome that the core answers with 429 (a core of v0.76.0 or later limits each sender's records) waits in the outbox and is sent again. Before, it was filed as refused, and nothing sent it again.
+- The Go client waits out a 429, and a 503 that carries `Retry-After`, for up to 10 s before its one retry, within the caller's deadline. Such a 503 no longer counts towards the breaker.
+- **Before the cluster's core moves to v0.80.0 or later**, its gateway must be one that requires `before` for YAML and JSON files (the next entry but one): that core refuses such a file without `before`, or with an `op`. A core of v0.75.0 or later does not start without a product domain; the test cores name one.
+- Tests: the replay gives the published corpus Hangar's tool names back (since v0.76.0 it says `forge.*` and `anvil.*`).
+
 ### Changed (sync the vendored Airframe copies to airframe 660bb8e: RolloutWatch no longer diagnoses)
 - `schemas/appspec.schema.json`, `schemas/airframe-contract.json` and their Go copies in `gateway/internal/airframe/` are airframe `660bb8e` (airframe#194). RolloutWatch only reports the Rollout's phase: its `spec.notifications` is gone from the AppSpec schema's RolloutWatch component, and the chart's `notifications` values key is described as deprecated and ignored (still accepted). `schemas/agentrun.xrd.yaml`, `src/autopilot/vendor/agentrun_compose.py` and `src/autopilot/vendor/airframe_sidecars.py` are unchanged. `AIRFRAME_REF` in both workflows moves with them; `gateway/internal/airframe/testdata/plan.json` is regenerated.
 
